@@ -1,5 +1,6 @@
 "use server";
 
+import mongoose from "mongoose";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User, Project, Application, TeamMember, Notification } from "@/lib/models";
@@ -149,6 +150,7 @@ export async function updateProjectStatus(projectId: string, status: "OPEN" | "F
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return { error: "Unauthorized" };
+  if (!mongoose.isValidObjectId(projectId)) return { error: "Invalid project ID" };
 
   await connectDB();
   const user = await User.findOne({ email: session?.user?.email });
@@ -171,12 +173,51 @@ export async function updateProjectStatus(projectId: string, status: "OPEN" | "F
     await awardPoints(project.ownerId.toString(), ACTION_POINTS.PROJECT_COMPLETED);
     
     // Award team members
-    const team = await TeamMember.find({ projectId: project._id, role: { $ne: "admin" } });
+    const team = await TeamMember.find({
+      projectId: project._id,
+      role: { $ne: "admin" },
+      removedAt: { $exists: false },
+    });
     for (const member of team) {
       await awardPoints(member.userId.toString(), ACTION_POINTS.PROJECT_COMPLETED);
     }
   }
 
   revalidatePath(`/projects/${projectId}`);
-  return { success: true };
+  revalidatePath("/projects");
+  revalidatePath("/dashboard");
+  return { success: true, status: project.status };
+}
+
+export async function reactivateProject(projectId: string) {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return { error: "Unauthorized" };
+  if (!mongoose.isValidObjectId(projectId)) return { error: "Invalid project ID" };
+
+  await connectDB();
+  const user = await User.findOne({ email: session?.user?.email });
+  if (!user) return { error: "User not found" };
+
+  const project = await Project.findById(projectId);
+  if (!project) return { error: "Project not found" };
+  if (project.ownerId.toString() !== user._id.toString()) {
+    return { error: "Only the project owner can restore this project" };
+  }
+  if (project.status !== "CANCELLED") {
+    return { error: "Only archived or expired projects can be restored" };
+  }
+
+  const teamCount = await TeamMember.countDocuments({
+    projectId: project._id,
+    removedAt: { $exists: false },
+  });
+
+  project.status = teamCount >= project.teamSizeMax ? "FULL" : "OPEN";
+  await project.save();
+
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath("/projects");
+  revalidatePath("/dashboard");
+  return { success: true, status: project.status };
 }

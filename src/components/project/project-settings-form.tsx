@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { Archive, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
-import { Loader2, Trash2 } from "lucide-react";
+import { reactivateProject, updateProjectStatus } from "@/actions/project";
 
 interface ProjectSettingsFormProps {
   project: {
@@ -18,32 +19,43 @@ interface ProjectSettingsFormProps {
     domain: string;
     requiredSkills: string[];
     teamSizeMax: number;
-    deadline?: Date | null;
+    status: string;
+    deadline?: string | null;
     isPrivate: boolean;
     inviteCode?: string | null;
-    githubWebhookSecret?: string | null;
+    hasWebhookSecret?: boolean;
+    teamCount?: number;
   };
   allSkills: string[];
   allDomains: string[];
-  userId: string;
 }
 
-export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: ProjectSettingsFormProps) {
+const STATUS_BADGE: Record<string, string> = {
+  OPEN: "bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]",
+  FULL: "bg-[#fffbeb] text-[#b45309] border-[#fde68a]",
+  ACTIVE: "bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]",
+  COMPLETED: "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]",
+  CANCELLED: "bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]",
+};
+
+const emptySubscribe = () => () => {};
+
+export function ProjectSettingsForm({
+  project,
+  allSkills,
+  allDomains,
+}: ProjectSettingsFormProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [currentStatus, setCurrentStatus] = useState(project.status);
   const [selectedSkills, setSelectedSkills] = useState(project.requiredSkills);
-  const [selectedDomains, setSelectedDomains] = useState([project.domain]);
-
-  function handleChange(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
-    const { name, value, type } = e.target;
-    if (type === "checkbox") {
-      const { checked } = e.target as HTMLInputElement;
-      // Handle checkbox separately
-      return;
-    }
-    // This is a simplified implementation - in reality you'd need to handle form state properly
-  }
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
 
   function toggleSkill(skill: string) {
     setSelectedSkills((prev) =>
@@ -51,10 +63,40 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
     );
   }
 
-  function toggleDomain(domain: string) {
-    setSelectedDomains((prev) =>
-      prev.includes(domain) ? prev.filter((d) => d !== domain) : [...prev, domain]
-    );
+  async function handleRestore() {
+    setStatusLoading(true);
+    const res = await reactivateProject(project.id);
+    setStatusLoading(false);
+    if (res.error) {
+      toast({ title: "Could not restore", description: res.error, variant: "destructive" });
+      return;
+    }
+    const restoredStatus = res.status || "OPEN";
+    setCurrentStatus(restoredStatus);
+    toast({
+      title: "Project restored",
+      description: `Status is now ${restoredStatus} and your 30-day activity window has reset.`,
+    });
+    router.refresh();
+  }
+
+  async function handleArchive() {
+    if (!confirm("Archive this project? You can restore it at any time from here or the project page.")) {
+      return;
+    }
+    setStatusLoading(true);
+    const res = await updateProjectStatus(project.id, "CANCELLED");
+    setStatusLoading(false);
+    if (res.error) {
+      toast({ title: "Error", description: res.error, variant: "destructive" });
+      return;
+    }
+    setCurrentStatus("CANCELLED");
+    toast({
+      title: "Project archived",
+      description: "You can restore it whenever you're ready.",
+    });
+    router.refresh();
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -62,22 +104,26 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
     setLoading(true);
 
     const form = new FormData(e.currentTarget);
-    const data = {
+    const webhookInput = (form.get("githubWebhookSecret") as string | null)?.trim() || "";
+    const payload: Record<string, unknown> = {
       title: form.get("title") as string,
       description: form.get("description") as string,
       problemStatement: form.get("problemStatement") as string,
       domain: form.get("domain") as string,
-      teamSizeMax: parseInt(form.get("teamSizeMax") as string) || 5,
+      teamSizeMax: parseInt(form.get("teamSizeMax") as string, 10) || 5,
       requiredSkills: selectedSkills,
       deadline: form.get("deadline") ? new Date(form.get("deadline") as string) : null,
       isPrivate: form.get("isPrivate") === "on",
-      githubWebhookSecret: form.get("githubWebhookSecret") as string || null,
     };
+
+    if (webhookInput) {
+      payload.githubWebhookSecret = webhookInput;
+    }
 
     const res = await fetch(`/api/projects/${project.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     });
 
     setLoading(false);
@@ -116,8 +162,63 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="p-6 rounded-xl border bg-card space-y-4">
-        <h2 className="text-lg font-semibold">Basic Information</h2>
+      <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-[16px] font-semibold text-[#111113]">Project Status</h2>
+            <p className="text-[13px] text-[#56565c]">
+              {currentStatus === "CANCELLED"
+                ? "This project is archived or expired. Restore it to reopen recruiting and reset the 30-day activity window."
+                : "Projects with no updates or team messages for 30 days are archived automatically and can be restored anytime."}
+            </p>
+          </div>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
+              STATUS_BADGE[currentStatus] || "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]"
+            }`}
+          >
+            {currentStatus}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {currentStatus === "CANCELLED" ? (
+            <Button
+              type="button"
+              onClick={handleRestore}
+              disabled={statusLoading}
+              className="gap-1.5 rounded-full bg-[#1d4ed8] text-white hover:bg-[#1e40af]"
+            >
+              {statusLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              Restore &amp; reopen project
+            </Button>
+          ) : (
+            currentStatus !== "COMPLETED" && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleArchive}
+                disabled={statusLoading}
+                className="gap-1.5 rounded-full"
+              >
+                {statusLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Archive className="h-4 w-4" />
+                )}
+                Archive project
+              </Button>
+            )
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6">
+        <h2 className="text-[16px] font-semibold text-[#111113]">Basic Information</h2>
 
         <div className="space-y-2">
           <Label htmlFor="title">Project Title</Label>
@@ -155,10 +256,10 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
         </div>
       </div>
 
-      <div className="p-6 rounded-xl border bg-card space-y-4">
-        <h2 className="text-lg font-semibold">Project Details</h2>
+      <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6">
+        <h2 className="text-[16px] font-semibold text-[#111113]">Project Details</h2>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="domain">Domain</Label>
             <select
@@ -194,13 +295,13 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
             id="deadline"
             name="deadline"
             type="date"
-            defaultValue={project.deadline ? new Date(project.deadline).toISOString().split('T')[0] : ''}
+            defaultValue={project.deadline ? project.deadline.split("T")[0] : ""}
           />
         </div>
       </div>
 
-      <div className="p-6 rounded-xl border bg-card space-y-4">
-        <h2 className="text-lg font-semibold">Skills & Tags</h2>
+      <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6">
+        <h2 className="text-[16px] font-semibold text-[#111113]">Skills &amp; Tags</h2>
 
         <div className="space-y-2">
           <Label>Required Skills</Label>
@@ -210,10 +311,10 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
                 key={s}
                 type="button"
                 onClick={() => toggleSkill(s)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                   selectedSkills.includes(s)
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-background hover:bg-muted"
+                    ? "border-[#1d4ed8] bg-[#1d4ed8] text-white"
+                    : "border-[#e5e5e0] bg-white text-[#334155] hover:bg-[#f4f4f0]"
                 }`}
               >
                 {s}
@@ -221,13 +322,13 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
             ))}
           </div>
           {selectedSkills.length > 0 && (
-            <p className="text-xs text-muted-foreground">{selectedSkills.length} selected</p>
+            <p className="text-xs text-[#64748b]">{selectedSkills.length} selected</p>
           )}
         </div>
       </div>
 
-      <div className="p-6 rounded-xl border bg-card space-y-4">
-        <h2 className="text-lg font-semibold">Visibility</h2>
+      <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6">
+        <h2 className="text-[16px] font-semibold text-[#111113]">Visibility</h2>
 
         <div className="flex items-center space-x-2">
           <input
@@ -241,34 +342,46 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
         </div>
 
         {project.isPrivate && project.inviteCode && (
-          <div className="text-sm text-muted-foreground">
-            Invite link: {typeof window !== "undefined" && `${window.location.origin}/invite/${project.inviteCode}`}
+          <div className="text-sm text-[#56565c]">
+            Invite link:{" "}
+            <code className="rounded bg-[#f4f4f0] px-1.5 py-0.5 font-mono text-xs text-[#111113]">
+              {origin ? `${origin}/invite/${project.inviteCode}` : `/invite/${project.inviteCode}`}
+            </code>
           </div>
         )}
       </div>
 
-      <div className="p-6 rounded-xl border bg-card space-y-4">
-        <h2 className="text-lg font-semibold">GitHub Integration</h2>
+      <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6">
+        <h2 className="text-[16px] font-semibold text-[#111113]">GitHub Integration</h2>
         <div className="space-y-2">
           <Label htmlFor="githubWebhookSecret">Webhook Secret</Label>
           <Input
             id="githubWebhookSecret"
             name="githubWebhookSecret"
             type="password"
-            placeholder="Secret used for GitHub webhooks (Optional)"
-            defaultValue={project.githubWebhookSecret || ""}
+            placeholder={
+              project.hasWebhookSecret
+                ? "Secret configured — leave blank to keep current"
+                : "Secret used for GitHub webhooks (Optional)"
+            }
           />
-          <p className="text-xs text-muted-foreground">
-            Paste this webhook URL in your GitHub repo settings: <br/>
-            <code className="bg-muted px-1 py-0.5 rounded select-all font-mono text-primary">
-              {typeof window !== "undefined" ? `${window.location.origin}/api/webhooks/github?projectId=${project.id}` : ''}
+          <p className="text-xs text-[#64748b]">
+            Paste this webhook URL in your GitHub repo settings:{" "}
+            <code className="select-all rounded bg-[#f4f4f0] px-1 py-0.5 font-mono text-[#1d4ed8]">
+              {origin
+                ? `${origin}/api/webhooks/github?projectId=${project.id}`
+                : `/api/webhooks/github?projectId=${project.id}`}
             </code>
           </p>
         </div>
       </div>
 
       <div className="flex gap-2">
-        <Button type="submit" disabled={loading} className="flex-1">
+        <Button
+          type="submit"
+          disabled={loading}
+          className="flex-1 rounded-full bg-[#111113] text-white hover:bg-[#1d4ed8]"
+        >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Changes"}
         </Button>
 
@@ -277,7 +390,7 @@ export function ProjectSettingsForm({ project, allSkills, allDomains, userId }: 
           variant="destructive"
           onClick={handleDelete}
           disabled={loading}
-          className="gap-1.5"
+          className="gap-1.5 rounded-full"
         >
           <Trash2 className="h-4 w-4" /> Delete Project
         </Button>

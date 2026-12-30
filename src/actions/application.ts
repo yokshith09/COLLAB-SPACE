@@ -1,5 +1,6 @@
 "use server";
 
+import mongoose from "mongoose";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User, Project, Application, TeamMember, Notification, type IProject, type IUser } from "@/lib/models";
@@ -227,5 +228,44 @@ export async function respondToCollaborationInvite(inviteId: string, accept: boo
   revalidatePath("/dashboard");
   revalidatePath(`/projects/${app.projectId._id}`);
   return { success: true, status: "ACCEPTED" };
+}
+
+export async function reopenExpiredApplication(applicationId: string) {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return { error: "Unauthorized" };
+  if (!mongoose.isValidObjectId(applicationId)) return { error: "Invalid application ID" };
+
+  await connectDB();
+  const owner = await User.findOne({ email: session.user?.email });
+  if (!owner) return { error: "User not found" };
+
+  const app = await Application.findById(applicationId).populate<{ projectId: IProject }>("projectId");
+  if (!app) return { error: "Application not found" };
+  if (app.projectId.ownerId.toString() !== owner._id.toString()) {
+    return { error: "Only the project owner can reopen an expired request" };
+  }
+  if (app.status !== "EXPIRED") {
+    return { error: "Only expired requests can be reopened" };
+  }
+  if (app.projectId.status === "CANCELLED" || app.projectId.status === "COMPLETED") {
+    return { error: "Restore the project before reopening requests" };
+  }
+
+  const nextExpiry = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  app.status = "PENDING";
+  app.expiresAt = nextExpiry;
+  await app.save();
+
+  await Notification.create({
+    userId: app.userId,
+    type: "application_reopened",
+    message: `Your ${app.type === "INVITATION" ? "invitation" : "application"} for "${app.projectId.title}" was reopened for 14 days`,
+    link: `/projects/${app.projectId._id}`,
+  });
+
+  revalidatePath(`/projects/${app.projectId._id}`);
+  revalidatePath("/dashboard");
+  return { success: true, expiresAt: nextExpiry };
 }
 
