@@ -3,9 +3,17 @@ import { authConfig } from "./auth.config";
 
 const { auth } = NextAuth(authConfig);
 
-const publicRoutes = ["/", "/projects", "/sign-in", "/sign-up"];
+const publicRoutes = [
+  "/",
+  "/projects",
+  "/about",
+  "/how-it-works",
+  "/pricing",
+  "/sign-in",
+  "/sign-up",
+];
 
-const publicPrefixes = ["/projects/", "/api/", "/invite/"];
+const publicPrefixes = ["/projects/", "/api/", "/invite/", "/images/"];
 
 export default auth((req) => {
   const { nextUrl } = req;
@@ -23,5 +31,7 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|.*\\.png$).*)"],
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon\\.ico|images/|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|mp4|webm|woff|woff2)$).*)",
+  ],
 };

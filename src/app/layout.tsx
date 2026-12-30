@@ -1,28 +1,52 @@
 import type { Metadata } from "next";
-import { Outfit } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { QueryProvider } from "@/components/shared/query-provider";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { Navbar } from "@/components/shared/navbar";
 import "./globals.css";
 
-const outfit = Outfit({ subsets: ["latin"] });
+const geist = Geist({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "CollabSpace - Find Teammates, Build Together",
-  description: "A transparent project collaboration platform. Post ideas, recruit matching teammates, and execute projects together.",
+  title: "CollabSpace — Build projects with real teams",
+  description:
+    "Post a project, share an invite code or match by skill, and work inside one room with chat, notes, tasks, and GitHub commit sync.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={outfit.className} suppressHydrationWarning>
-        <ThemeProvider attribute="class" defaultTheme="light" forcedTheme="light" enableSystem={false} disableTransitionOnChange>
+    <html
+      lang="en"
+      className={`${geist.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body
+        className="min-h-screen bg-[#ffffff] text-[#111113] font-sans antialiased selection:bg-[#dbeafe] selection:text-[#1e3a8a]"
+        suppressHydrationWarning
+      >
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          forcedTheme="light"
+          enableSystem={false}
+          disableTransitionOnChange
+        >
           <QueryProvider>
             <Navbar />
-            <main className="flex-1">
-              {children}
-            </main>
+            <main className="flex-1">{children}</main>
             <Toaster />
           </QueryProvider>
         </ThemeProvider>

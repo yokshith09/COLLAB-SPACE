@@ -10,19 +10,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
 import { timeAgo, cn } from "@/lib/utils";
-import { MessageSquare, FileText, CheckSquare, Send, Plus, Sparkles, Loader2, Layers } from "lucide-react";
-import { PRDStudio } from "@/components/project/prd-studio";
+import { MessageSquare, FileText, CheckSquare, Send, Plus } from "lucide-react";
 
 export function TeamWorkspace({
   project,
   currentUser,
-  initialPrd,
-  initialMilestones = [],
 }: {
   project: any;
   currentUser: any;
-  initialPrd?: any | null;
-  initialMilestones?: any[];
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -41,7 +36,6 @@ export function TeamWorkspace({
   const [taskBounty, setTaskBounty] = useState("");
   const [activeTab, setActiveTab] = useState("chat");
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
-  const [isGeneratingTasks, setIsGeneratingTasks] = useState(false);
   const chatEnd = useRef<HTMLDivElement>(null);
 
   // Poll for new messages every 4 seconds
@@ -107,33 +101,6 @@ export function TeamWorkspace({
     }
   }
 
-  async function generateTasksAI() {
-    setIsGeneratingTasks(true);
-    try {
-      const res = await fetch("/api/teams/tasks/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          projectId: project.id, 
-          description: project.description 
-        }),
-      });
-      
-      if (res.ok) {
-        const data = await res.json();
-        setTasks((prev) => [...data.tasks, ...prev]);
-        toast({ title: "AI Generated Tasks", description: `Successfully generated ${data.tasks.length} tasks.` });
-      } else {
-        const data = await res.json();
-        toast({ title: "Failed to generate tasks", description: data.error, variant: "destructive" });
-      }
-    } catch (err) {
-      toast({ title: "Failed to generate tasks", description: "An unexpected error occurred.", variant: "destructive" });
-    } finally {
-      setIsGeneratingTasks(false);
-    }
-  }
-
   async function updateTaskStatus(taskId: string, status: string) {
     const res = await fetch(`/api/teams/tasks/${taskId}`, {
       method: "PUT",
@@ -183,7 +150,6 @@ export function TeamWorkspace({
           <TabsTrigger value="chat" className="gap-1.5"><MessageSquare className="h-4 w-4" /> Chat</TabsTrigger>
           <TabsTrigger value="notes" className="gap-1.5"><FileText className="h-4 w-4" /> Notes</TabsTrigger>
           <TabsTrigger value="tasks" className="gap-1.5"><CheckSquare className="h-4 w-4" /> Tasks</TabsTrigger>
-          <TabsTrigger value="prd" className="gap-1.5"><Sparkles className="h-4 w-4 text-primary" /> PRD & Architecture</TabsTrigger>
         </TabsList>
 
         <TabsContent value="chat" className="flex-1 flex flex-col">
@@ -257,16 +223,6 @@ export function TeamWorkspace({
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold">Tasks ({tasks.length})</h2>
             <div className="flex items-center gap-2">
-              <Button 
-                size="sm" 
-                variant="outline" 
-                className="gap-1.5 border-primary text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
-                onClick={generateTasksAI}
-                disabled={isGeneratingTasks}
-              >
-                {isGeneratingTasks ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                {isGeneratingTasks ? "Generating..." : "Auto-Generate"}
-              </Button>
               <Dialog open={taskOpen} onOpenChange={setTaskOpen}>
                 <DialogTrigger asChild>
                   <Button size="sm" className="gap-1"><Plus className="h-4 w-4" /> New Task</Button>
@@ -347,16 +303,6 @@ export function TeamWorkspace({
               </div>
             ))}
           </div>
-        </TabsContent>
-
-        <TabsContent value="prd" className="flex-1 overflow-y-auto pb-4">
-          <PRDStudio
-            projectId={project.id}
-            initialPrd={initialPrd}
-            initialMilestones={initialMilestones}
-            isOwner={project.owner?.id === currentUser?.id}
-            isMember={true}
-          />
         </TabsContent>
       </Tabs>
     </div>

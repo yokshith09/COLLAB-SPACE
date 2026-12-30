@@ -7,7 +7,7 @@ export function AnimateIn({
   children,
   delay = 0,
   className = "",
-  direction = "up"
+  direction = "up",
 }: {
   children: ReactNode;
   delay?: number;
@@ -15,19 +15,19 @@ export function AnimateIn({
   direction?: "up" | "down" | "left" | "right" | "none";
 }) {
   const directions = {
-    up: { y: 30, x: 0 },
-    down: { y: -30, x: 0 },
-    left: { x: 30, y: 0 },
-    right: { x: -30, y: 0 },
-    none: { x: 0, y: 0 }
+    up: { y: 26, x: 0 },
+    down: { y: -26, x: 0 },
+    left: { x: 26, y: 0 },
+    right: { x: -26, y: 0 },
+    none: { x: 0, y: 0 },
   };
 
   return (
     <motion.div
       initial={{ opacity: 0, ...directions[direction] }}
       whileInView={{ opacity: 1, x: 0, y: 0 }}
-      viewport={{ once: true, margin: "-100px" }}
-      transition={{ duration: 0.6, delay, ease: "easeOut" }}
+      viewport={{ once: true, margin: "-80px" }}
+      transition={{ duration: 0.65, delay, ease: [0.22, 1, 0.36, 1] }}
       className={className}
     >
       {children}
