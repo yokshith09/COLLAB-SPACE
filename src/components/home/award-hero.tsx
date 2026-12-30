@@ -193,7 +193,7 @@ export function AwardHero({ projectCount, builderCount }: AwardHeroProps) {
                 animate={{ y: "0%" }}
                 transition={{ duration: 0.85, ease }}
               >
-                Where small teams
+                Find your crew.
               </motion.span>
             </span>
             <span className="block overflow-hidden pb-[0.08em]">
@@ -203,7 +203,7 @@ export function AwardHero({ projectCount, builderCount }: AwardHeroProps) {
                 animate={{ y: "0%" }}
                 transition={{ duration: 0.85, delay: 0.09, ease }}
               >
-                ship real software.
+                Build what matters.
               </motion.span>
             </span>
           </h1>

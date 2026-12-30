@@ -3,6 +3,11 @@ import mongoose, { Schema, Document, Model } from "mongoose";
 export type AppStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED";
 export type AppType = "APPLICATION" | "INVITATION";
 
+export interface IApplicationAnswer {
+  question: string;
+  answer: string;
+}
+
 export interface IApplication extends Document {
   _id: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId;
@@ -13,6 +18,7 @@ export interface IApplication extends Document {
   roleRequested?: string;
   availability?: string;
   resumeUrl?: string;
+  answers?: IApplicationAnswer[];
   status: AppStatus;
   expiresAt: Date;
   messages: { senderId: mongoose.Types.ObjectId; content: string; createdAt: Date }[];
@@ -29,6 +35,15 @@ const ApplicationSchema = new Schema<IApplication>(
     roleRequested: { type: String },
     availability: { type: String },
     resumeUrl: { type: String },
+    answers: {
+      type: [
+        {
+          question: { type: String, required: true, trim: true },
+          answer: { type: String, required: true, trim: true },
+        },
+      ],
+      default: [],
+    },
     status: {
       type: String,
       enum: ["PENDING", "ACCEPTED", "REJECTED", "EXPIRED"],

@@ -20,6 +20,7 @@ interface NavbarClientProps {
 
 const BASE_LINKS = [
   { href: "/projects", label: "Projects" },
+  { href: "/communities", label: "Communities" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/about", label: "About" },
   { href: "/leaderboard", label: "Builders" },

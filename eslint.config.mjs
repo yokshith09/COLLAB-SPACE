@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "builder-buddies-main/**",
+    ".agents/**",
+    ".taste-skill/**",
     "next-env.d.ts",
   ]),
   {

@@ -99,7 +99,7 @@ export default async function HomePage() {
           </div>
 
           {typedProjects.length === 0 ? (
-            <div className="rounded-[8px] bg-white p-8 sm:flex sm:items-center sm:justify-between sm:p-10">
+            <div className="rounded-2xl border-2 border-[#cfcfc7] bg-white p-8 shadow-[0_8px_24px_-16px_rgba(17,17,19,0.2)] sm:flex sm:items-center sm:justify-between sm:p-10">
               <div className="space-y-1.5">
                 <h3 className="text-[20px] font-semibold text-[#111113]">
                   Be the first open listing today.
@@ -121,11 +121,11 @@ export default async function HomePage() {
                 <Link
                   key={project._id.toString()}
                   href={`/projects/${project._id.toString()}`}
-                  className="group flex flex-col justify-between rounded-[8px] bg-white p-6 transition-colors hover:bg-[#111113] hover:text-white"
+                  className="group flex flex-col justify-between rounded-2xl border-2 border-[#cfcfc7] bg-white p-6 shadow-[0_8px_24px_-16px_rgba(17,17,19,0.22)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#1d4ed8] hover:bg-[#111113] hover:text-white hover:shadow-[0_16px_36px_-18px_rgba(29,78,216,0.4)]"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-[#dbeafe] px-2.5 py-0.5 text-[12px] font-medium text-[#1e3a8a]">
+                      <span className="rounded-full border border-[#bfdbfe] bg-[#dbeafe] px-2.5 py-0.5 text-[12px] font-medium text-[#1e3a8a]">
                         {project.domain}
                       </span>
                       <span className="text-[13px] text-[#56565c] tabular group-hover:text-[#c7c7cf]">
@@ -140,7 +140,7 @@ export default async function HomePage() {
                     </p>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between pt-4 text-[13px] text-[#56565c] group-hover:text-[#c7c7cf]">
+                  <div className="mt-6 flex items-center justify-between border-t border-[#efefe9] pt-4 text-[13px] text-[#56565c] group-hover:border-white/15 group-hover:text-[#c7c7cf]">
                     <span className="truncate">
                       Led by {project.ownerId?.name || "Project owner"}
                     </span>

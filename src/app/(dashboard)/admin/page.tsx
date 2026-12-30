@@ -6,15 +6,34 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Users, FolderOpen, MessageSquare, Clock, TrendingUp, AlertTriangle } from "lucide-react";
 
+interface LeanRecentUser {
+  _id: { toString(): string };
+  name: string;
+  email: string;
+  createdAt: Date | string;
+}
+
+interface LeanRecentProject {
+  _id: { toString(): string };
+  title: string;
+  status: string;
+}
+
+interface LeanExpiringApplication {
+  _id: { toString(): string };
+  userId?: { name?: string } | null;
+  projectId?: { title?: string } | null;
+}
+
 export default async function AdminDashboard() {
   const session = await auth();
   if (!session?.user?.email) redirect("/sign-in");
 
   await connectDB();
-  let user = await User.findOne({ email: session.user.email });
-  if (!user) { user = await User.create({ name: session.user.name || "Anonymous", email: session.user.email, avatar: session.user.image || undefined }); }
+  const user = await User.findOne({ email: session.user.email });
+  if (!user) redirect("/sign-in");
 
-  if (user.email !== "admin@collabspace.app") redirect("/dashboard");
+  if (user.role !== "ADMIN") redirect("/dashboard");
 
   const [totalUsers, totalProjects, openProjects, totalApplications, pendingApplications, recentUsers, recentProjects, expiringApplications] = await Promise.all([
     User.countDocuments(),
@@ -43,10 +62,10 @@ export default async function AdminDashboard() {
           <CardHeader><CardTitle>Recent Users</CardTitle><CardDescription>Last 5 registered users</CardDescription></CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {(recentUsers as any[]).map((u) => (
+              {(recentUsers as unknown as LeanRecentUser[]).map((u) => (
                 <div key={u._id.toString()} className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center text-sm font-medium">{u.name[0]}</div>
+                    <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center text-sm font-medium">{u.name?.[0] ?? "?"}</div>
                     <div><p className="text-sm font-medium">{u.name}</p><p className="text-xs text-muted-foreground">{u.email}</p></div>
                   </div>
                   <Badge variant="outline" className="text-xs">{new Date(u.createdAt).toLocaleDateString()}</Badge>
@@ -59,7 +78,7 @@ export default async function AdminDashboard() {
           <CardHeader><CardTitle>Recent Projects</CardTitle><CardDescription>Last 5 created projects</CardDescription></CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {(recentProjects as any[]).map((p) => (
+              {(recentProjects as unknown as LeanRecentProject[]).map((p) => (
                 <div key={p._id.toString()} className="flex items-center justify-between">
                   <div><p className="text-sm font-medium">{p.title}</p></div>
                   <Badge variant={p.status === "OPEN" ? "default" : "secondary"} className="text-xs">{p.status}</Badge>
@@ -73,9 +92,9 @@ export default async function AdminDashboard() {
           <CardContent>
             {expiringApplications.length === 0 ? <p className="text-sm text-muted-foreground">No applications expiring soon</p> : (
               <div className="space-y-3">
-                {(expiringApplications as any[]).map((app) => (
+                {(expiringApplications as unknown as LeanExpiringApplication[]).map((app) => (
                   <div key={app._id.toString()} className="flex items-center justify-between p-3 rounded-lg border bg-muted/50">
-                    <div><p className="text-sm font-medium">{app.userId.name}</p><p className="text-xs text-muted-foreground">Applied to {app.projectId.title}</p></div>
+                    <div><p className="text-sm font-medium">{app.userId?.name ?? "Unknown user"}</p><p className="text-xs text-muted-foreground">Applied to {app.projectId?.title ?? "Unknown project"}</p></div>
                     <Badge variant="outline" className="text-xs text-amber-600"><Clock className="h-3 w-3 mr-1" /> Expires soon</Badge>
                   </div>
                 ))}

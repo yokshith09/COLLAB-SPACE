@@ -1,84 +1,243 @@
+import mongoose from "mongoose";
+import Link from "next/link";
+import { Plus, SearchX } from "lucide-react";
 import { connectDB } from "@/lib/mongoose";
 import { Project, TeamMember, Message } from "@/lib/models";
 import { ProjectCard } from "@/components/project/project-card";
 import { SearchFilters } from "@/components/project/search-filters";
-import Link from "next/link";
+import { escapeRegex } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-const DOMAINS = ["Web Dev","AI/ML","Mobile","Blockchain","DevOps","Data Science","Design","Open Source","IoT","SaaS"];
+const DOMAINS = [
+  "Web Dev",
+  "AI/ML",
+  "Mobile",
+  "Blockchain",
+  "DevOps",
+  "Data Science",
+  "Design",
+  "Open Source",
+  "IoT",
+  "SaaS",
+];
+
+const ALLOWED_STATUSES = new Set(["OPEN", "FULL", "ACTIVE"]);
+
+interface LeanDiscoverProject {
+  _id: mongoose.Types.ObjectId;
+  title: string;
+  description: string;
+  domain: string;
+  status: string;
+  teamSizeMax: number;
+  requiredSkills?: string[];
+  deadline?: Date;
+  createdAt: Date;
+  ownerId?: {
+    name?: string;
+    avatar?: string;
+    lastLoginAt?: Date;
+  } | null;
+}
 
 export default async function DiscoverPage({
   searchParams,
 }: {
-  searchParams: Promise<{ domain?: string; status?: string; search?: string }>;
+  searchParams: Promise<{
+    domain?: string;
+    status?: string;
+    search?: string;
+    sort?: string;
+  }>;
 }) {
   const sp = await searchParams;
+  const search = (sp.search || "").trim().slice(0, 80);
+  const domain = sp.domain && DOMAINS.includes(sp.domain) ? sp.domain : "";
+  const status = sp.status && ALLOWED_STATUSES.has(sp.status.toUpperCase())
+    ? sp.status.toUpperCase()
+    : "";
+  const sort = sp.sort === "closing" || sp.sort === "seats" ? sp.sort : "newest";
+
   await connectDB();
 
-  const filter: any = {
-    status: { $nin: ["CANCELLED", "COMPLETED"] },
-    isPrivate: false,
+  const filter: Record<string, unknown> = {
+    status: status || { $in: ["OPEN", "FULL", "ACTIVE"] },
+    isPrivate: { $ne: true },
   };
-  if (sp.domain) filter.domain = sp.domain;
-  if (sp.status) filter.status = sp.status;
-  if (sp.search) {
+  if (domain) filter.domain = domain;
+  if (search) {
+    const safeSearch = escapeRegex(search);
     filter.$or = [
-      { title: { $regex: sp.search, $options: "i" } },
-      { description: { $regex: sp.search, $options: "i" } },
-      { requiredSkills: sp.search },
+      { title: { $regex: safeSearch, $options: "i" } },
+      { description: { $regex: safeSearch, $options: "i" } },
+      { requiredSkills: { $regex: safeSearch, $options: "i" } },
     ];
   }
 
-  const rawProjects = await Project.find(filter)
-    .populate("ownerId", "name lastLoginAt")
-    .sort({ createdAt: -1 })
-    .limit(24)
-    .lean();
+  // Fetch matching projects + total count in parallel (no N+1 queries)
+  const sortSpec: Record<string, 1 | -1> =
+    sort === "closing"
+      ? { deadline: 1, createdAt: -1 }
+      : { createdAt: -1 };
 
-  const projects = await Promise.all(
-    (rawProjects as any[]).map(async (p) => {
-      const teamCount = await TeamMember.countDocuments({ projectId: p._id });
-      const lastMsg = await Message.findOne({ projectId: p._id }).sort({ createdAt: -1 }).select("createdAt").lean();
-      return {
-        id: p._id.toString(),
-        title: p.title,
-        description: p.description,
-        domain: p.domain,
-        status: p.status,
-        teamSizeMax: p.teamSizeMax,
-        requiredSkills: p.requiredSkills,
-        deadline: p.deadline,
-        owner: { name: (p.ownerId as any)?.name ?? "Unknown", lastLoginAt: (p.ownerId as any)?.lastLoginAt ?? new Date() },
-        team: Array.from({ length: teamCount }, (_, i) => ({ id: i.toString() })),
-        messages: lastMsg ? [{ createdAt: (lastMsg as any).createdAt }] : [],
-      };
-    })
-  );
+  const [rawProjects, totalCount] = await Promise.all([
+    Project.find(filter)
+      .select("title description domain status teamSizeMax requiredSkills deadline createdAt ownerId")
+      .populate("ownerId", "name avatar lastLoginAt")
+      .sort(sortSpec)
+      .limit(36)
+      .lean(),
+    Project.countDocuments(filter),
+  ]);
+
+  const typedProjects = rawProjects as unknown as LeanDiscoverProject[];
+  const projectIds = typedProjects.map((p) => p._id);
+
+  // Batch team counts (excluding removed members) and latest messages in 2 aggregations
+  const [teamAgg, msgAgg] =
+    projectIds.length > 0
+      ? await Promise.all([
+          TeamMember.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+            {
+              $match: {
+                projectId: { $in: projectIds },
+                removedAt: { $exists: false },
+              },
+            },
+            { $group: { _id: "$projectId", count: { $sum: 1 } } },
+          ]),
+          Message.aggregate<{ _id: mongoose.Types.ObjectId; lastAt: Date }>([
+            { $match: { projectId: { $in: projectIds } } },
+            { $group: { _id: "$projectId", lastAt: { $max: "$createdAt" } } },
+          ]),
+        ])
+      : [[], []];
+
+  const teamCountMap = new Map(teamAgg.map((row) => [row._id.toString(), row.count]));
+  const lastMsgMap = new Map(msgAgg.map((row) => [row._id.toString(), row.lastAt]));
+
+  let projects = typedProjects.map((p) => {
+    const id = p._id.toString();
+    const teamCount = teamCountMap.get(id) ?? 0;
+    const lastMessageAt = lastMsgMap.get(id) ?? null;
+    const openSeats = Math.max(0, p.teamSizeMax - teamCount);
+    return {
+      id,
+      title: p.title,
+      description: p.description,
+      domain: p.domain,
+      status: p.status,
+      teamSizeMax: p.teamSizeMax,
+      teamCount,
+      openSeats,
+      requiredSkills: p.requiredSkills ?? [],
+      deadline: p.deadline ? p.deadline.toISOString() : null,
+      createdAt: p.createdAt.toISOString(),
+      lastMessageAt: lastMessageAt ? lastMessageAt.toISOString() : null,
+      owner: {
+        name: p.ownerId?.name ?? "Project lead",
+        avatar: p.ownerId?.avatar,
+        lastLoginAt: p.ownerId?.lastLoginAt
+          ? p.ownerId.lastLoginAt.toISOString()
+          : p.createdAt.toISOString(),
+      },
+    };
+  });
+
+  if (sort === "seats") {
+    projects = [...projects].sort((a, b) => b.openSeats - a.openSeats);
+  } else if (sort === "closing") {
+    const nowMs = new Date().getTime();
+    projects = [...projects].sort((a, b) => {
+      const aFuture = a.deadline && new Date(a.deadline).getTime() >= nowMs;
+      const bFuture = b.deadline && new Date(b.deadline).getTime() >= nowMs;
+      if (aFuture && !bFuture) return -1;
+      if (!aFuture && bFuture) return 1;
+      if (a.deadline && b.deadline) {
+        return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+      }
+      return 0;
+    });
+  }
+
+  const hasFilters = Boolean(search || domain || status || sort !== "newest");
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Discover Projects</h1>
-          <p className="text-sm text-muted-foreground">{projects.length} projects found</p>
+    <div className="mx-auto max-w-[1320px] space-y-8 px-1 py-4 sm:py-6">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-5 border-b border-[#e5e5e0] pb-7 sm:flex-row sm:items-end">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center rounded-full bg-[#f4f4f0] px-3 py-1 text-[12px] font-medium text-[#111113] tabular">
+              {totalCount} {totalCount === 1 ? "project" : "projects"}
+            </span>
+            {hasFilters && (
+              <span className="text-[12px] font-medium text-[#1d4ed8]">
+                Filtered view
+              </span>
+            )}
+          </div>
+          <h1 className="font-display text-[clamp(2rem,4vw,3.1rem)] font-normal leading-[1.04] tracking-[-0.03em] text-[#111113]">
+            Pick your next build.
+          </h1>
+          <p className="max-w-[54ch] text-[15px] leading-[1.55] text-[#56565c]">
+            Live teams looking for builders right now. Filter by domain, seats, or closing date and apply in one click.
+          </p>
         </div>
-        <Link href="/projects/new">
-          <Button size="sm" className="gap-1.5"><Plus className="h-4 w-4" /> New Project</Button>
+
+        <Link href="/projects/new" className="shrink-0">
+          <Button className="h-11 gap-2 rounded-full bg-[#111113] px-5 text-[14px] font-medium text-white transition-colors hover:bg-[#1d4ed8]">
+            <Plus className="h-4 w-4" /> Post a project
+          </Button>
         </Link>
       </div>
+
+      {/* Filters */}
       <SearchFilters domains={DOMAINS} />
+
+      {/* Results Grid */}
       {projects.length === 0 ? (
-        <div className="text-center py-16">
-          <div className="text-4xl mb-4 opacity-20">📋</div>
-          <p className="text-muted-foreground mb-2">No projects found. Be the first to post one!</p>
-          <Link href="/projects/new"><Button variant="outline" size="sm">Create Project</Button></Link>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] px-6 py-20 text-center">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#64748b] shadow-sm">
+            <SearchX className="h-5 w-5" />
+          </div>
+          <h2 className="text-[17px] font-semibold text-[#111113]">
+            No matching projects found
+          </h2>
+          <p className="mt-1.5 max-w-[38ch] text-[14px] text-[#56565c]">
+            {hasFilters
+              ? "Try clearing a filter or searching for a broader skill."
+              : "Be the first to post an open project and invite builders in."}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            {hasFilters && (
+              <Link href="/projects">
+                <Button variant="outline" size="sm" className="rounded-full">
+                  Reset filters
+                </Button>
+              </Link>
+            )}
+            <Link href="/projects/new">
+              <Button size="sm" className="rounded-full bg-[#1d4ed8] text-white hover:bg-[#1e40af]">
+                Post a project
+              </Button>
+            </Link>
+          </div>
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {projects.map((p) => <ProjectCard key={p.id} project={p} />)}
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {projects.map((p) => (
+              <ProjectCard key={p.id} project={p} />
+            ))}
+          </div>
+          {totalCount > projects.length && (
+            <p className="pt-2 text-center text-[13px] text-[#64748b] tabular">
+              Showing {projects.length} of {totalCount} projects
+            </p>
+          )}
         </div>
       )}
     </div>

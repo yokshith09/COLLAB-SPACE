@@ -1,12 +1,21 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
 export type UserPlan = "FREE" | "PRO";
+export type UserRole = "USER" | "ADMIN";
 
 export interface IUserAIUsage {
   ideaValidations: number;
   prdGenerations: number;
   milestoneGenerations: number;
   lastResetAt: Date;
+}
+
+export interface IUserTestimonial {
+  _id?: mongoose.Types.ObjectId;
+  authorId: mongoose.Types.ObjectId;
+  relation: string;
+  text: string;
+  createdAt: Date;
 }
 
 export interface IUser extends Document {
@@ -24,7 +33,9 @@ export interface IUser extends Document {
   points: number;
   badges: string[];
   endorsements: { skill: string; endorsers: string[] }[];
+  testimonials?: IUserTestimonial[];
   plan: UserPlan;
+  role: UserRole;
   planExpiresAt?: Date;
   aiUsage: IUserAIUsage;
   lastLoginAt: Date;
@@ -51,7 +62,16 @@ const UserSchema = new Schema<IUser>(
         endorsers: [{ type: String }],
       },
     ],
+    testimonials: [
+      {
+        authorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+        relation: { type: String, required: true, trim: true, maxlength: 80 },
+        text: { type: String, required: true, trim: true, maxlength: 400 },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
     plan: { type: String, enum: ["FREE", "PRO"], default: "FREE" },
+    role: { type: String, enum: ["USER", "ADMIN"], default: "USER" },
     planExpiresAt: { type: Date },
     aiUsage: {
       ideaValidations: { type: Number, default: 0 },

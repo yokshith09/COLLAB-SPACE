@@ -6,6 +6,7 @@ const { auth } = NextAuth(authConfig);
 const publicRoutes = [
   "/",
   "/projects",
+  "/communities",
   "/about",
   "/how-it-works",
   "/pricing",
@@ -13,7 +14,7 @@ const publicRoutes = [
   "/sign-up",
 ];
 
-const publicPrefixes = ["/projects/", "/api/", "/invite/", "/images/"];
+const publicPrefixes = ["/projects/", "/communities/", "/api/", "/invite/", "/images/"];
 
 export default auth((req) => {
   const { nextUrl } = req;

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import { getHealthStatus, daysLeft } from "@/lib/utils";
-import { Users, Calendar, ArrowRight, Activity, FolderDot } from "lucide-react";
+import { ArrowUpRight, Calendar, Users } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { daysLeft, getHealthStatus } from "@/lib/utils";
 
 interface ProjectCardProps {
   project: {
@@ -11,89 +11,167 @@ interface ProjectCardProps {
     domain: string;
     status: string;
     teamSizeMax: number;
+    teamCount: number;
+    openSeats: number;
     requiredSkills: string[];
-    deadline?: Date | string | null;
-    owner: { lastLoginAt: Date | string; name: string };
-    team: { id: string }[];
-    messages: { createdAt: Date | string }[];
+    deadline?: string | null;
+    lastMessageAt?: string | null;
+    owner: {
+      name: string;
+      avatar?: string;
+      lastLoginAt: string;
+    };
   };
 }
 
-export function ProjectCard({ project }: ProjectCardProps) {
-  const lastMsg = project.messages?.[project.messages.length - 1]?.createdAt;
-  const health = getHealthStatus(project.owner.lastLoginAt, lastMsg);
-  const teamCount = project.team?.length ?? 0;
+const STATUS_META: Record<string, { label: string; className: string }> = {
+  OPEN: {
+    label: "Open for builders",
+    className: "border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]",
+  },
+  FULL: {
+    label: "Team full",
+    className: "border-[#fde68a] bg-[#fffbeb] text-[#b45309]",
+  },
+  ACTIVE: {
+    label: "Building",
+    className: "border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]",
+  },
+  COMPLETED: {
+    label: "Shipped",
+    className: "border-[#cbd5e1] bg-[#f1f5f9] text-[#334155]",
+  },
+  CANCELLED: {
+    label: "Archived",
+    className: "border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]",
+  },
+};
 
-  const statusStyles: Record<string, string> = {
-    OPEN: "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400 border-emerald-500/20",
-    FULL: "bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border-amber-500/20",
-    ACTIVE: "bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400 border-blue-500/20",
-    COMPLETED: "bg-slate-500/10 text-slate-600 dark:bg-slate-500/20 dark:text-slate-400 border-slate-500/20",
-    CANCELLED: "bg-red-500/10 text-red-600 dark:bg-red-500/20 dark:text-red-400 border-red-500/20",
+export function ProjectCard({ project }: ProjectCardProps) {
+  const health = getHealthStatus(project.owner.lastLoginAt, project.lastMessageAt ?? undefined);
+  const statusMeta = STATUS_META[project.status] ?? {
+    label: project.status,
+    className: "border-[#e2e8f0] bg-[#f8fafc] text-[#334155]",
   };
+  const capacityPct = Math.min(
+    100,
+    Math.round((project.teamCount / Math.max(project.teamSizeMax, 1)) * 100)
+  );
+  const countdown = project.deadline ? daysLeft(project.deadline) : null;
+  const isUrgent = Boolean(
+    countdown && (countdown === "Today" || countdown === "1 day left" || /^[2-5] days left$/.test(countdown))
+  );
 
   return (
-    <Link href={`/projects/${project.id}`} className="block h-full">
-      <div className="relative h-full flex flex-col p-6 rounded-2xl border bg-card/50 hover:bg-card hover:shadow-xl hover:shadow-primary/5 hover:-translate-y-1 transition-all duration-300 group overflow-hidden">
-        {/* Subtle background gradient on hover */}
-        <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-        
-        <div className="relative z-10 flex flex-col h-full space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5 flex-1 min-w-0">
-              <h3 className="font-bold text-lg group-hover:text-primary transition-colors line-clamp-1">
-                {project.title}
-              </h3>
-              <p className="text-sm text-muted-foreground line-clamp-2 leading-relaxed">
-                {project.description}
-              </p>
-            </div>
-          </div>
+    <Link
+      href={`/projects/${project.id}`}
+      className="group flex h-full flex-col rounded-2xl border border-[#e5e5e0] bg-white p-5 transition-all duration-200 hover:border-[#1d4ed8]/45 hover:shadow-[0_12px_32px_-16px_rgba(17,17,19,0.18)]"
+    >
+      {/* Top badges row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 text-[11px] font-medium text-[#111113]">
+            {project.domain}
+          </span>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.className}`}
+          >
+            {statusMeta.label}
+          </span>
+        </div>
 
-          <div className="flex flex-wrap gap-2 items-center pt-1">
-            <Badge variant="outline" className="text-[10px] font-medium border-primary/20 text-primary/80 bg-primary/5">{project.domain}</Badge>
-            <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold border ${statusStyles[project.status] || ""}`}>
-              {project.status}
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#56565c]">
+          <span className={`h-1.5 w-1.5 rounded-full ${health.color}`} />
+          {health.label}
+        </span>
+      </div>
+
+      {/* Host line + Title + Description */}
+      <div className="mt-4 space-y-2">
+        <div className="flex items-center gap-2 text-[12px] text-[#64748b]">
+          <Avatar className="h-5 w-5 border border-[#e5e5e0]">
+            <AvatarImage src={project.owner.avatar || ""} alt={project.owner.name} />
+            <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
+              {project.owner.name[0]}
+            </AvatarFallback>
+          </Avatar>
+          <span className="truncate">by {project.owner.name}</span>
+        </div>
+
+        <h3 className="line-clamp-1 text-[18px] font-semibold leading-snug tracking-[-0.02em] text-[#111113] transition-colors group-hover:text-[#1d4ed8]">
+          {project.title}
+        </h3>
+
+        <p className="line-clamp-2 text-[14px] leading-[1.55] text-[#56565c]">
+          {project.description}
+        </p>
+      </div>
+
+      {/* Skills */}
+      {project.requiredSkills.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          {project.requiredSkills.slice(0, 3).map((skill) => (
+            <span
+              key={skill}
+              className="rounded-md border border-[#e5e5e0] bg-[#fafaf8] px-2 py-0.5 text-[11px] font-medium text-[#334155]"
+            >
+              {skill}
             </span>
-            <span className={`flex items-center gap-1 text-[10px] font-medium ${health.textColor}`}>
-              <Activity className="h-3 w-3" /> {health.label}
+          ))}
+          {project.requiredSkills.length > 3 && (
+            <span className="rounded-md bg-[#f4f4f0] px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
+              +{project.requiredSkills.length - 3}
             </span>
-          </div>
-
-          <div className="flex-1" />
-
-          {project.requiredSkills.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border/50">
-              {project.requiredSkills.slice(0, 3).map((s) => (
-                <span key={s} className="px-2 py-0.5 bg-muted rounded-md text-[10px] text-muted-foreground font-medium">
-                  {s}
-                </span>
-              ))}
-              {project.requiredSkills.length > 3 && (
-                <span className="px-2 py-0.5 bg-muted/50 rounded-md text-[10px] text-muted-foreground font-medium">
-                  +{project.requiredSkills.length - 3}
-                </span>
-              )}
-            </div>
           )}
+        </div>
+      )}
 
-          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Users className="h-3.5 w-3.5" /> {teamCount} / {project.teamSizeMax}
+      <div className="flex-1" />
+
+      {/* Seat bar + Metadata footer */}
+      <div className="mt-5 space-y-3 border-t border-[#efefe9] pt-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[12px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#111113] tabular">
+              <Users className="h-3.5 w-3.5 text-[#64748b]" />
+              {project.teamCount}/{project.teamSizeMax} seats
             </span>
-            {project.deadline && (
-              <span className={`flex items-center gap-1.5 font-medium ${daysLeft(project.deadline) === "Expired" ? "text-red-500/80" : ""}`}>
-                <Calendar className="h-3.5 w-3.5" /> {daysLeft(project.deadline)}
-              </span>
-            )}
+            <span className="text-[#64748b] tabular">
+              {project.openSeats > 0
+                ? `${project.openSeats} open`
+                : "No seats left"}
+            </span>
+          </div>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[#f1f5f9]">
+            <div
+              className="h-full rounded-full bg-[#1d4ed8] transition-all"
+              style={{ width: `${capacityPct}%` }}
+            />
           </div>
         </div>
-        
-        {/* Subtle hover arrow */}
-        <div className="absolute right-4 bottom-4 opacity-0 group-hover:opacity-100 transform translate-x-4 group-hover:translate-x-0 transition-all duration-300">
-           <div className="bg-primary text-primary-foreground p-1.5 rounded-full shadow-md">
-             <ArrowRight className="h-3 w-3" />
-           </div>
+
+        <div className="flex items-center justify-between gap-2 text-[12px]">
+          {countdown ? (
+            <span
+              className={`inline-flex items-center gap-1.5 font-medium ${
+                countdown === "Expired"
+                  ? "text-[#b91c1c]"
+                  : isUrgent
+                    ? "text-[#b45309]"
+                    : "text-[#56565c]"
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              {countdown === "Expired" ? "Deadline passed" : `Closes in ${countdown.replace(" left", "")}`}
+            </span>
+          ) : (
+            <span className="text-[#64748b]">Rolling applications</span>
+          )}
+
+          <span className="inline-flex items-center gap-1 font-semibold text-[#111113] transition-colors group-hover:text-[#1d4ed8]">
+            View
+            <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </span>
         </div>
       </div>
     </Link>

@@ -21,9 +21,15 @@ export async function connectDB() {
       bufferCommands: false,
       maxPoolSize: 10,
     });
+    global._mongoosePromise = cachedPromise;
   }
-  cached = await cachedPromise;
+  try {
+    cached = await cachedPromise;
+  } catch (err) {
+    cachedPromise = null;
+    global._mongoosePromise = null;
+    throw err;
+  }
   global._mongooseConn = cached;
-  global._mongoosePromise = cachedPromise;
   return cached;
 }

@@ -1,310 +1,764 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
+import {
+  ArrowLeft,
+  Check,
+  CheckSquare,
+  Copy,
+  FileText,
+  Loader2,
+  MessageSquare,
+  Plus,
+  Send,
+  Settings,
+  Users,
+} from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
-import { timeAgo, cn } from "@/lib/utils";
-import { MessageSquare, FileText, CheckSquare, Send, Plus } from "lucide-react";
+import { cn, timeAgo } from "@/lib/utils";
+
+interface WorkspaceMember {
+  id: string;
+  userId: string;
+  role: string;
+  user: { id: string; name: string; avatar?: string };
+}
+
+interface WorkspaceMessage {
+  id: string;
+  content: string;
+  senderId: string;
+  createdAt: string;
+  sender: { id: string; name: string; avatar?: string };
+}
+
+interface WorkspaceNote {
+  id: string;
+  title: string;
+  content: string;
+  updatedAt: string;
+  author: { id: string; name: string };
+}
+
+interface WorkspaceTask {
+  id: string;
+  title: string;
+  description?: string;
+  status: string;
+  assignedTo?: string;
+  dueDate?: string | null;
+  bountyAmount?: number | null;
+  bountyStatus?: string | null;
+}
+
+interface TeamWorkspaceProps {
+  project: {
+    id: string;
+    title: string;
+    domain: string;
+    status: string;
+    teamSizeMax: number;
+    ownerId: string;
+    team: WorkspaceMember[];
+    messages: WorkspaceMessage[];
+    notes: WorkspaceNote[];
+    tasks: WorkspaceTask[];
+  };
+  isOwner: boolean;
+  currentUser: { id: string; name: string; avatar?: string };
+}
+
+type WorkspaceTab = "chat" | "notes" | "tasks";
+
+const COLUMNS: Array<{ key: "TODO" | "IN_PROGRESS" | "DONE"; label: string; dot: string }> = [
+  { key: "TODO", label: "To do", dot: "bg-[#94a3b8]" },
+  { key: "IN_PROGRESS", label: "In progress", dot: "bg-[#1d4ed8]" },
+  { key: "DONE", label: "Done", dot: "bg-[#059669]" },
+];
 
 export function TeamWorkspace({
   project,
+  isOwner,
   currentUser,
-}: {
-  project: any;
-  currentUser: any;
-}) {
-  const router = useRouter();
+}: TeamWorkspaceProps) {
   const { toast } = useToast();
-  const [messages, setMessages] = useState<any[]>(project.messages || []);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("chat");
+  const [messages, setMessages] = useState<WorkspaceMessage[]>(project.messages);
   const [newMessage, setNewMessage] = useState("");
-  const [notes, setNotes] = useState<any[]>(project.notes || []);
-  const [tasks, setTasks] = useState<any[]>(project.tasks || []);
+  const [sendingMsg, setSendingMsg] = useState(false);
+
+  const [notes, setNotes] = useState<WorkspaceNote[]>(project.notes);
   const [noteOpen, setNoteOpen] = useState(false);
-  const [taskOpen, setTaskOpen] = useState(false);
+  const [selectedNote, setSelectedNote] = useState<WorkspaceNote | null>(null);
   const [noteTitle, setNoteTitle] = useState("");
   const [noteContent, setNoteContent] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+
+  const [tasks, setTasks] = useState<WorkspaceTask[]>(project.tasks);
+  const [taskOpen, setTaskOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDesc, setTaskDesc] = useState("");
   const [taskAssignee, setTaskAssignee] = useState("");
   const [taskDue, setTaskDue] = useState("");
   const [taskBounty, setTaskBounty] = useState("");
-  const [activeTab, setActiveTab] = useState("chat");
+  const [savingTask, setSavingTask] = useState(false);
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
-  const chatEnd = useRef<HTMLDivElement>(null);
+  const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+  const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
 
-  // Poll for new messages every 4 seconds
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const shouldScrollRef = useRef(true);
+  const prevCountRef = useRef(project.messages.length);
+
+  const memberNameMap = useMemo(
+    () => new Map(project.team.map((m) => [m.userId, m.user.name])),
+    [project.team]
+  );
+
+  // Smart polling: only polls when Chat tab is active AND browser tab is visible
   useEffect(() => {
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/teams/messages?projectId=${project.id}`);
-        if (res.ok) {
-          const data = await res.json();
-          setMessages(data);
-        }
-      } catch {}
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [project.id]);
+    if (activeTab !== "chat") return;
 
-  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+    let controller: AbortController | null = null;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const res = await fetch(`/api/teams/messages?projectId=${project.id}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as WorkspaceMessage[];
+        if (!Array.isArray(data)) return;
+        setMessages((prev) => {
+          if (
+            prev.length === data.length &&
+            prev[prev.length - 1]?.id === data[data.length - 1]?.id
+          ) {
+            return prev;
+          }
+          return data;
+        });
+      } catch {
+        // Ignore aborted or transient polling failures
+      }
+    };
+
+    const interval = setInterval(poll, 5000);
+    return () => {
+      clearInterval(interval);
+      controller?.abort();
+    };
+  }, [activeTab, project.id]);
+
+  // Only auto-scroll when a new message arrives AND user is near bottom (or sent it)
+  useEffect(() => {
+    if (messages.length > prevCountRef.current && shouldScrollRef.current) {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+    prevCountRef.current = messages.length;
+  }, [messages.length]);
+
+  function handleChatScroll() {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldScrollRef.current = distanceFromBottom < 120;
+  }
 
   async function sendMessage() {
-    if (!newMessage.trim()) return;
-    const res = await fetch("/api/teams/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId: project.id, content: newMessage }),
-    });
-    if (res.ok) {
-      const msg = await res.json();
-      setMessages((prev) => [...prev, msg]);
-      setNewMessage("");
-    } else {
-      const data = await res.json();
-      toast({ title: "Failed to send", description: data.error, variant: "destructive" });
+    const content = newMessage.trim();
+    if (!content || sendingMsg) return;
+    setSendingMsg(true);
+    try {
+      const res = await fetch("/api/teams/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: project.id, content }),
+      });
+      if (res.ok) {
+        const msg = (await res.json()) as WorkspaceMessage;
+        shouldScrollRef.current = true;
+        setMessages((prev) => [...prev, msg]);
+        setNewMessage("");
+      } else {
+        const data = (await res.json()) as { error?: string };
+        toast({ title: "Failed to send", description: data.error, variant: "destructive" });
+      }
+    } finally {
+      setSendingMsg(false);
     }
   }
 
   async function createNote() {
-    if (!noteTitle.trim() || !noteContent.trim()) return;
-    const res = await fetch("/api/teams/notes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId: project.id, title: noteTitle, content: noteContent }),
-    });
-    if (res.ok) {
-      const note = await res.json();
-      setNotes((prev) => [note, ...prev]);
-      setNoteOpen(false); setNoteTitle(""); setNoteContent("");
-      toast({ title: "Note created" });
+    if (!noteTitle.trim() || !noteContent.trim() || savingNote) return;
+    setSavingNote(true);
+    try {
+      const res = await fetch("/api/teams/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          title: noteTitle.trim(),
+          content: noteContent.trim(),
+        }),
+      });
+      if (res.ok) {
+        const note = (await res.json()) as WorkspaceNote;
+        setNotes((prev) => [note, ...prev]);
+        setNoteOpen(false);
+        setNoteTitle("");
+        setNoteContent("");
+        toast({ title: "Note saved" });
+      } else {
+        toast({ title: "Could not save note", variant: "destructive" });
+      }
+    } finally {
+      setSavingNote(false);
     }
   }
 
   async function createTask() {
-    if (!taskTitle.trim()) return;
-    const res = await fetch("/api/teams/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId: project.id, title: taskTitle, description: taskDesc || null, assignedTo: taskAssignee || null, dueDate: taskDue || null, bountyAmount: taskBounty || null }),
-    });
-    if (res.ok) {
-      const task = await res.json();
-      setTasks((prev) => [task, ...prev]);
-      setTaskOpen(false); setTaskTitle(""); setTaskDesc(""); setTaskAssignee(""); setTaskDue(""); setTaskBounty("");
-      toast({ title: "Task created" });
+    if (!taskTitle.trim() || savingTask) return;
+    setSavingTask(true);
+    try {
+      const res = await fetch("/api/teams/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          title: taskTitle.trim(),
+          description: taskDesc.trim() || null,
+          assignedTo: taskAssignee || null,
+          dueDate: taskDue || null,
+          bountyAmount: taskBounty || null,
+        }),
+      });
+      if (res.ok) {
+        const task = (await res.json()) as WorkspaceTask;
+        setTasks((prev) => [task, ...prev]);
+        setTaskOpen(false);
+        setTaskTitle("");
+        setTaskDesc("");
+        setTaskAssignee("");
+        setTaskDue("");
+        setTaskBounty("");
+        toast({ title: "Task created" });
+      } else {
+        toast({ title: "Could not create task", variant: "destructive" });
+      }
+    } finally {
+      setSavingTask(false);
     }
   }
 
   async function updateTaskStatus(taskId: string, status: string) {
-    const res = await fetch(`/api/teams/tasks/${taskId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) setTasks((prev) => prev.map((t) => t.id === taskId ? { ...t, status } : t));
+    const previous = tasks;
+    setUpdatingTaskId(taskId);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, status } : t)));
+    try {
+      const res = await fetch(`/api/teams/tasks/${taskId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) {
+        setTasks(previous);
+        toast({ title: "Failed to update task", variant: "destructive" });
+      }
+    } catch {
+      setTasks(previous);
+      toast({ title: "Network error", variant: "destructive" });
+    } finally {
+      setUpdatingTaskId(null);
+    }
   }
 
-  async function removeMember(userId: string) {
-    const reason = prompt("Reason for removing this member:");
-    if (!reason) return;
-    const res = await fetch(`/api/teams/members/${userId}`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId: project.id, removalReason: reason }),
+  function copyTaskId(taskId: string) {
+    if (typeof window === "undefined") return;
+    navigator.clipboard.writeText(taskId);
+    setCopiedTaskId(taskId);
+    toast({
+      title: "Task ID copied",
+      description: `Use "Fixes #${taskId}" in your GitHub PR.`,
     });
-    if (res.ok) { toast({ title: "Member removed" }); router.refresh(); }
+    setTimeout(() => setCopiedTaskId(null), 1600);
   }
 
-  const statusColumns = ["TODO", "IN_PROGRESS", "DONE"];
+  const tabs: Array<{ id: WorkspaceTab; label: string; count: number; icon: typeof MessageSquare }> = [
+    { id: "chat", label: "Chat", count: messages.length, icon: MessageSquare },
+    { id: "notes", label: "Notes", count: notes.length, icon: FileText },
+    { id: "tasks", label: "Tasks", count: tasks.length, icon: CheckSquare },
+  ];
+
+  const openTasksCount = tasks.filter((t) => t.status !== "DONE").length;
 
   return (
-    <div className="h-[calc(100vh-7rem)] flex flex-col">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold">{project.title}</h1>
-          <span className="text-sm text-muted-foreground">Workspace</span>
+    <div className="mx-auto flex min-h-[calc(100svh-7.5rem)] max-w-[1320px] flex-col gap-6 px-1 py-4 sm:py-6">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 border-b border-[#e5e5e0] pb-5 sm:flex-row sm:items-center">
+        <div className="space-y-1.5">
+          <Link
+            href={`/projects/${project.id}`}
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#64748b] transition-colors hover:text-[#111113]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to project
+          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-[#111113] sm:text-[26px]">
+              {project.title}
+            </h1>
+            <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 text-[11px] font-medium text-[#334155]">
+              {project.domain}
+            </span>
+          </div>
+          <p className="text-[13px] text-[#56565c] tabular">
+            {project.team.length}/{project.teamSizeMax} seats · {openTasksCount} open {openTasksCount === 1 ? "task" : "tasks"}
+          </p>
         </div>
-        <div className="flex items-center gap-1.5">
-          {project.team.map((m: any) => (
-            <div key={m.id} className="group relative">
-              <Avatar className="h-7 w-7 border-2 border-background">
-                <AvatarImage src={m.user.avatar || ""} />
-                <AvatarFallback className="text-[10px]">{m.user.name[0]}</AvatarFallback>
-              </Avatar>
-              <div className="absolute top-full mt-1 left-1/2 -translate-x-1/2 bg-popover text-popover-foreground text-xs px-2 py-1 rounded border opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10 pointer-events-none">
-                {m.user.name} {m.role === "admin" ? "(Admin)" : ""}
-              </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Team avatar stack */}
+          <div className="flex items-center gap-2 rounded-full border border-[#e5e5e0] bg-white px-3 py-1.5">
+            <div className="flex -space-x-2">
+              {project.team.slice(0, 5).map((m) => (
+                <Avatar key={m.id} className="h-7 w-7 border-2 border-white">
+                  <AvatarImage src={m.user.avatar || ""} alt={m.user.name} />
+                  <AvatarFallback className="bg-[#f4f4f0] text-[10px] font-semibold text-[#111113]">
+                    {m.user.name[0]}
+                  </AvatarFallback>
+                </Avatar>
+              ))}
             </div>
-          ))}
+            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#334155] tabular">
+              <Users className="h-3.5 w-3.5 text-[#64748b]" />
+              {project.team.length}
+            </span>
+          </div>
+
+          {isOwner && (
+            <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-full" asChild>
+              <Link href={`/projects/${project.id}/settings`}>
+                <Settings className="h-3.5 w-3.5" /> Settings
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
-        <TabsList className="mb-4 flex flex-wrap">
-          <TabsTrigger value="chat" className="gap-1.5"><MessageSquare className="h-4 w-4" /> Chat</TabsTrigger>
-          <TabsTrigger value="notes" className="gap-1.5"><FileText className="h-4 w-4" /> Notes</TabsTrigger>
-          <TabsTrigger value="tasks" className="gap-1.5"><CheckSquare className="h-4 w-4" /> Tasks</TabsTrigger>
-        </TabsList>
+      {/* Segmented Workspace Tab Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-full bg-[#f4f4f0] p-1">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-colors",
+                  active ? "text-[#111113]" : "text-[#56565c] hover:text-[#111113]"
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="workspaceTabPill"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-full bg-white shadow-sm"
+                  />
+                )}
+                <Icon className="relative z-10 h-3.5 w-3.5" />
+                <span className="relative z-10">{tab.label}</span>
+                <span className="relative z-10 rounded-full bg-[#f4f4f0] px-1.5 py-0.5 text-[10px] font-semibold text-[#475569] tabular">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-        <TabsContent value="chat" className="flex-1 flex flex-col">
-          <div className="flex-1 overflow-y-auto space-y-3 p-4 border rounded-xl bg-card mb-3">
-            {messages.length === 0 && (
-              <div className="text-center py-12">
-                <MessageSquare className="h-8 w-8 mx-auto text-muted-foreground/50 mb-2" />
-                <p className="text-muted-foreground text-sm">No messages yet. Say hello!</p>
+        {activeTab === "chat" && (
+          <span className="inline-flex items-center gap-1.5 text-[12px] text-[#64748b]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#059669]" />
+            Live sync
+          </span>
+        )}
+
+        {activeTab === "notes" && (
+          <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="h-9 gap-1.5 rounded-full bg-[#111113] px-4 text-white hover:bg-[#1d4ed8]">
+                <Plus className="h-4 w-4" /> New note
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>New shared note</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <Input
+                  placeholder="Note title"
+                  value={noteTitle}
+                  onChange={(e) => setNoteTitle(e.target.value)}
+                />
+                <Textarea
+                  placeholder="Capture decisions, links, or sprint notes..."
+                  rows={6}
+                  value={noteContent}
+                  onChange={(e) => setNoteContent(e.target.value)}
+                />
+                <Button
+                  className="w-full rounded-full bg-[#1d4ed8] text-white hover:bg-[#1e40af]"
+                  onClick={createNote}
+                  disabled={savingNote || !noteTitle.trim() || !noteContent.trim()}
+                >
+                  {savingNote ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save note"}
+                </Button>
               </div>
-            )}
-            {messages.map((m: any) => {
-              const sender = m.sender || { name: "Unknown", avatar: null };
-              const isOwn = m.senderId === currentUser.id;
-              return (
-                <div key={m.id} className={cn("flex gap-2", isOwn && "justify-end")}>
-                  {!isOwn && (
-                    <Avatar className="h-7 w-7 shrink-0">
-                      <AvatarImage src={sender.avatar || ""} />
-                      <AvatarFallback className="text-xs">{sender.name?.[0] || "?"}</AvatarFallback>
-                    </Avatar>
-                  )}
-                  <div className={cn("max-w-[75%] space-y-0.5", isOwn && "items-end flex flex-col")}>
-                    {!isOwn && <p className="text-xs text-muted-foreground px-1">{sender.name}</p>}
-                    <div className={cn("px-3.5 py-2 rounded-2xl text-sm", isOwn ? "bg-primary text-primary-foreground" : "bg-muted")}>{m.content}</div>
-                    <p className="text-[10px] text-muted-foreground px-1">{timeAgo(m.createdAt)}</p>
-                  </div>
-                </div>
-              );
-            })}
-            <div ref={chatEnd} />
-          </div>
-          <form onSubmit={(e) => { e.preventDefault(); sendMessage(); }} className="flex gap-2">
-            <Input placeholder="Type a message..." value={newMessage} onChange={(e) => setNewMessage(e.target.value)} className="flex-1" />
-            <Button type="submit" size="icon" disabled={!newMessage.trim()}><Send className="h-4 w-4" /></Button>
-          </form>
-        </TabsContent>
+            </DialogContent>
+          </Dialog>
+        )}
 
-        <TabsContent value="notes" className="flex-1 overflow-y-auto">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold">Shared Notes</h2>
-            <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm" className="gap-1"><Plus className="h-4 w-4" /> New Note</Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader><DialogTitle>New Note</DialogTitle></DialogHeader>
-                <div className="space-y-4">
-                  <Input placeholder="Note title" value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} />
-                  <Textarea placeholder="Write your note..." rows={6} value={noteContent} onChange={(e) => setNoteContent(e.target.value)} />
-                  <Button className="w-full" onClick={createNote} disabled={!noteTitle.trim() || !noteContent.trim()}>Create Note</Button>
+        {activeTab === "tasks" && (
+          <Dialog open={taskOpen} onOpenChange={setTaskOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="h-9 gap-1.5 rounded-full bg-[#111113] px-4 text-white hover:bg-[#1d4ed8]">
+                <Plus className="h-4 w-4" /> New task
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>New task</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <Input
+                  placeholder="Task title"
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                />
+                <Textarea
+                  placeholder="Acceptance criteria or notes (optional)"
+                  rows={3}
+                  value={taskDesc}
+                  onChange={(e) => setTaskDesc(e.target.value)}
+                />
+                <select
+                  aria-label="Assign member"
+                  value={taskAssignee}
+                  onChange={(e) => setTaskAssignee(e.target.value)}
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="">Unassigned</option>
+                  {project.team.map((m) => (
+                    <option key={m.id} value={m.userId}>
+                      {m.user.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    type="date"
+                    aria-label="Due date"
+                    value={taskDue}
+                    onChange={(e) => setTaskDue(e.target.value)}
+                  />
+                  <Input
+                    type="number"
+                    placeholder="Bounty ($) optional"
+                    value={taskBounty}
+                    onChange={(e) => setTaskBounty(e.target.value)}
+                    min={0}
+                  />
                 </div>
-              </DialogContent>
-            </Dialog>
+                <Button
+                  className="w-full rounded-full bg-[#1d4ed8] text-white hover:bg-[#1e40af]"
+                  onClick={createTask}
+                  disabled={savingTask || !taskTitle.trim()}
+                >
+                  {savingTask ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create task"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+
+      {/* CHAT TAB */}
+      {activeTab === "chat" && (
+        <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-[#e5e5e0] bg-white">
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleChatScroll}
+            className="flex-1 space-y-4 overflow-y-auto p-5 max-h-[58svh] min-h-[340px]"
+          >
+            {messages.length === 0 ? (
+              <div className="flex h-full min-h-[260px] flex-col items-center justify-center text-center">
+                <MessageSquare className="mb-2 h-8 w-8 text-[#cbd5e1]" />
+                <p className="text-[14px] font-medium text-[#111113]">No messages yet</p>
+                <p className="mt-0.5 text-[13px] text-[#64748b]">
+                  Kick off the room with goals, links, or your first milestone.
+                </p>
+              </div>
+            ) : (
+              messages.map((m) => {
+                const isOwn = m.senderId === currentUser.id;
+                return (
+                  <div
+                    key={m.id}
+                    className={cn("flex gap-2.5", isOwn && "justify-end")}
+                  >
+                    {!isOwn && (
+                      <Avatar className="mt-0.5 h-8 w-8 shrink-0 border border-[#e5e5e0]">
+                        <AvatarImage src={m.sender?.avatar || ""} alt={m.sender?.name || ""} />
+                        <AvatarFallback className="bg-[#f4f4f0] text-[11px] font-semibold text-[#111113]">
+                          {m.sender?.name?.[0] || "?"}
+                        </AvatarFallback>
+                      </Avatar>
+                    )}
+                    <div
+                      className={cn(
+                        "max-w-[76%] space-y-1",
+                        isOwn && "flex flex-col items-end"
+                      )}
+                    >
+                      {!isOwn && (
+                        <p className="px-1 text-[11px] font-medium text-[#64748b]">
+                          {m.sender?.name || "Member"}
+                        </p>
+                      )}
+                      <div
+                        className={cn(
+                          "rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed",
+                          isOwn
+                            ? "bg-[#111113] text-white"
+                            : "bg-[#f4f4f0] text-[#111113]"
+                        )}
+                      >
+                        {m.content}
+                      </div>
+                      <p className="px-1 text-[10px] text-[#94a3b8]">
+                        {timeAgo(m.createdAt)}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={chatEndRef} />
           </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage();
+            }}
+            className="flex items-center gap-2 border-t border-[#e5e5e0] bg-[#fafaf8] p-3"
+          >
+            <Input
+              aria-label="Send a message"
+              placeholder="Write a message to your team..."
+              value={newMessage}
+              onChange={(e) => setNewMessage(e.target.value)}
+              className="h-10 flex-1 rounded-full border-[#e5e5e0] bg-white px-4 text-[14px]"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!newMessage.trim() || sendingMsg}
+              className="h-10 gap-1.5 rounded-full bg-[#1d4ed8] px-5 text-white hover:bg-[#1e40af]"
+            >
+              {sendingMsg ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              Send
+            </Button>
+          </form>
+        </div>
+      )}
+
+      {/* NOTES TAB */}
+      {activeTab === "notes" && (
+        <>
           {notes.length === 0 ? (
-            <div className="text-center py-12"><FileText className="h-8 w-8 mx-auto text-muted-foreground/50 mb-2" /><p className="text-muted-foreground text-sm">No notes yet.</p></div>
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] py-16 text-center">
+              <FileText className="mb-2 h-8 w-8 text-[#94a3b8]" />
+              <p className="text-[14px] font-medium text-[#111113]">No shared notes yet</p>
+              <p className="mt-0.5 text-[13px] text-[#64748b]">
+                Keep specs, meeting recaps, and decisions in one place.
+              </p>
+            </div>
           ) : (
-            <div className="grid md:grid-cols-2 gap-3">
-              {notes.map((n: any) => (
-                <div key={n.id} className="p-4 rounded-xl border bg-card">
-                  <h3 className="font-medium">{n.title}</h3>
-                  <p className="text-sm text-muted-foreground mt-1.5 whitespace-pre-wrap line-clamp-4">{n.content}</p>
-                  <p className="text-xs text-muted-foreground mt-2">By {n.author?.name || "Unknown"} · {timeAgo(n.updatedAt)}</p>
-                </div>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {notes.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => setSelectedNote(n)}
+                  className="flex flex-col justify-between rounded-2xl border border-[#e5e5e0] bg-white p-5 text-left transition-colors hover:border-[#1d4ed8]/45"
+                >
+                  <div>
+                    <h3 className="text-[16px] font-semibold text-[#111113]">{n.title}</h3>
+                    <p className="mt-2 line-clamp-5 whitespace-pre-wrap text-[13px] leading-relaxed text-[#56565c]">
+                      {n.content}
+                    </p>
+                  </div>
+                  <p className="mt-4 border-t border-[#efefe9] pt-3 text-[11px] text-[#64748b]">
+                    {n.author?.name || "Unknown"} · {timeAgo(n.updatedAt)}
+                  </p>
+                </button>
               ))}
             </div>
           )}
-        </TabsContent>
 
-        <TabsContent value="tasks" className="flex-1 overflow-y-auto">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold">Tasks ({tasks.length})</h2>
-            <div className="flex items-center gap-2">
-              <Dialog open={taskOpen} onOpenChange={setTaskOpen}>
-                <DialogTrigger asChild>
-                  <Button size="sm" className="gap-1"><Plus className="h-4 w-4" /> New Task</Button>
-                </DialogTrigger>
-              <DialogContent>
-                <DialogHeader><DialogTitle>New Task</DialogTitle></DialogHeader>
-                <div className="space-y-4">
-                  <Input placeholder="Task title" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
-                  <Textarea placeholder="Description (optional)" rows={3} value={taskDesc} onChange={(e) => setTaskDesc(e.target.value)} />
-                  <select value={taskAssignee} onChange={(e) => setTaskAssignee(e.target.value)} className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm">
-                    <option value="">Unassigned</option>
-                    {project.team.map((m: any) => <option key={m.id} value={m.userId}>{m.user.name}</option>)}
-                  </select>
-                  <Input type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
-                  <Input type="number" placeholder="Bounty ($) (optional)" value={taskBounty} onChange={(e) => setTaskBounty(e.target.value)} min={0} />
-                  <Button className="w-full" onClick={createTask} disabled={!taskTitle.trim()}>Create Task</Button>
+          <Dialog open={Boolean(selectedNote)} onOpenChange={(open) => !open && setSelectedNote(null)}>
+            <DialogContent className="max-w-xl">
+              <DialogHeader>
+                <DialogTitle>{selectedNote?.title}</DialogTitle>
+              </DialogHeader>
+              <div className="max-h-[60svh] overflow-y-auto whitespace-pre-wrap text-[14px] leading-relaxed text-[#334155]">
+                {selectedNote?.content}
+              </div>
+              <p className="text-[12px] text-[#64748b]">
+                Written by {selectedNote?.author?.name || "Unknown"} ·{" "}
+                {selectedNote ? timeAgo(selectedNote.updatedAt) : ""}
+              </p>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+
+      {/* TASKS TAB */}
+      {activeTab === "tasks" && (
+        <div className="grid gap-4 md:grid-cols-3">
+          {COLUMNS.map((col) => {
+            const colTasks = tasks.filter((t) => t.status === col.key);
+            return (
+              <div
+                key={col.key}
+                className="flex flex-col gap-3 rounded-2xl bg-[#f4f4f0]/75 p-4"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const taskId = e.dataTransfer.getData("text/plain");
+                  if (taskId && tasks.find((t) => t.id === taskId)?.status !== col.key) {
+                    updateTaskStatus(taskId, col.key);
+                  }
+                  setDraggingTaskId(null);
+                }}
+              >
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${col.dot}`} />
+                    <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[#334155]">
+                      {col.label}
+                    </h3>
+                  </div>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475569] tabular">
+                    {colTasks.length}
+                  </span>
                 </div>
-              </DialogContent>
-            </Dialog>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {statusColumns.map((col) => (
-              <div key={col} className="space-y-3">
-                <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{col.replace("_", " ")} ({tasks.filter((t: any) => t.status === col).length})</h3>
-                <div className="space-y-2 min-h-[120px] rounded-xl transition-colors"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const taskId = e.dataTransfer.getData("text/plain");
-                    if (taskId && tasks.find(t => t.id === taskId)?.status !== col) {
-                      updateTaskStatus(taskId, col);
-                    }
-                    setDraggingTaskId(null);
-                  }}
-                >
-                  {tasks.filter((t: any) => t.status === col).map((t: any) => (
-                    <div key={t.id} 
-                      className={cn(
-                        "p-3.5 rounded-xl border bg-card cursor-grab active:cursor-grabbing hover:shadow-sm hover:border-primary/20 transition-all",
-                        draggingTaskId === t.id && "opacity-50 scale-95"
-                      )}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("text/plain", t.id);
-                        setDraggingTaskId(t.id);
-                      }}
-                      onDragEnd={() => setDraggingTaskId(null)}
-                    >
-                      <div className="flex justify-between items-start mb-1">
-                        <p className="text-sm font-medium pr-6">{t.title}</p>
-                        <button 
-                          onClick={() => {
-                            if (typeof window !== "undefined") {
-                              navigator.clipboard.writeText(t.id);
-                              toast({ title: "Task ID copied!", description: `Use "Fixes #${t.id}" in your GitHub PR.` });
-                            }
-                          }}
-                          className="text-[10px] bg-muted hover:bg-muted-foreground/20 text-muted-foreground px-1.5 py-0.5 rounded cursor-copy transition-colors"
-                          title="Copy Task ID for GitHub"
-                        >
-                          #{t.id.substring(t.id.length - 6)}
-                        </button>
-                      </div>
-                      {t.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.description}</p>}
-                      <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
-                        <span>{t.assignedTo ? project.team.find((m: any) => m.userId === t.assignedTo)?.user?.name || "Unknown" : "Unassigned"}</span>
-                        {t.dueDate && <span>{timeAgo(t.dueDate)}</span>}
-                      </div>
-                      {t.bountyAmount && (
-                        <div className="mt-2 text-[10px] font-bold text-green-600 bg-green-500/10 inline-flex px-2 py-0.5 rounded-full items-center gap-1 border border-green-500/20">
-                          💰 ${t.bountyAmount} {t.bountyStatus === "CLAIMED" ? "(Claimed)" : ""}
-                        </div>
-                      )}
+
+                <div className="min-h-[140px] space-y-2.5">
+                  {colTasks.length === 0 ? (
+                    <div className="flex h-28 items-center justify-center rounded-xl border border-dashed border-[#d4d4ce] text-[12px] text-[#64748b]">
+                      Drop tasks here
                     </div>
-                  ))}
+                  ) : (
+                    colTasks.map((t) => (
+                      <div
+                        key={t.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("text/plain", t.id);
+                          setDraggingTaskId(t.id);
+                        }}
+                        onDragEnd={() => setDraggingTaskId(null)}
+                        className={cn(
+                          "cursor-grab space-y-2.5 rounded-xl border border-[#e5e5e0] bg-white p-4 transition-all active:cursor-grabbing hover:border-[#1d4ed8]/40",
+                          draggingTaskId === t.id && "scale-[0.98] opacity-50"
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-[14px] font-medium leading-snug text-[#111113]">
+                            {t.title}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => copyTaskId(t.id)}
+                            title="Copy Task ID for GitHub PR"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#f4f4f0] px-1.5 py-0.5 font-mono text-[10px] text-[#56565c] transition-colors hover:bg-[#e5e5e0] hover:text-[#111113]"
+                          >
+                            {copiedTaskId === t.id ? (
+                              <Check className="h-2.5 w-2.5 text-[#047857]" />
+                            ) : (
+                              <Copy className="h-2.5 w-2.5" />
+                            )}
+                            #{t.id.slice(-5)}
+                          </button>
+                        </div>
+
+                        {t.description && (
+                          <p className="line-clamp-2 text-[12px] leading-relaxed text-[#56565c]">
+                            {t.description}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748b]">
+                          <span>
+                            {t.assignedTo
+                              ? memberNameMap.get(t.assignedTo) || "Member"
+                              : "Unassigned"}
+                          </span>
+                          {t.dueDate && <span>Due {timeAgo(t.dueDate)}</span>}
+                        </div>
+
+                        {t.bountyAmount ? (
+                          <span className="inline-flex rounded-full border border-[#a7f3d0] bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
+                            ${t.bountyAmount} {t.bountyStatus === "CLAIMED" ? "· Claimed" : "bounty"}
+                          </span>
+                        ) : null}
+
+                        {/* Keyboard & touch-friendly status selector */}
+                        <div className="border-t border-[#efefe9] pt-2.5">
+                          <select
+                            aria-label={`Status for ${t.title}`}
+                            value={t.status}
+                            disabled={updatingTaskId === t.id}
+                            onChange={(e) => updateTaskStatus(t.id, e.target.value)}
+                            className="h-8 w-full rounded-lg border border-[#e5e5e0] bg-[#fafaf8] px-2.5 text-[12px] font-medium text-[#334155] outline-none focus:border-[#1d4ed8]"
+                          >
+                            {COLUMNS.map((opt) => (
+                              <option key={opt.key} value={opt.key}>
+                                Move to: {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            ))}
-          </div>
-        </TabsContent>
-      </Tabs>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
