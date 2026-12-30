@@ -1,4 +1,4 @@
-import { User, Project, type IUser, type UserPlan } from "@/lib/models";
+import { User, Project } from "@/lib/models";
 import { PLANS, type PlanType } from "@/lib/plans";
 import { connectDB } from "@/lib/mongoose";
 

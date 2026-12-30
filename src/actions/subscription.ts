@@ -23,9 +23,10 @@ export async function getUserSubscriptionStatus(): Promise<{
 
     const summary = await getUserQuotaSummary(user._id.toString());
     return { summary };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error fetching subscription status:", error);
-    return { error: error?.message || "Failed to load subscription details" };
+    const message = error instanceof Error ? error.message : "Failed to load subscription details";
+    return { error: message };
   }
 }
 
@@ -62,7 +63,8 @@ export async function cancelUserSubscription(): Promise<{ success?: boolean; err
     revalidatePath(`/dashboard`);
     revalidatePath(`/pricing`);
     return { success: true };
-  } catch (error: any) {
-    return { error: error?.message || "Failed to cancel subscription." };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to cancel subscription.";
+    return { error: message };
   }
 }

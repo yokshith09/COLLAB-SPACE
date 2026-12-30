@@ -1,3 +1,4 @@
+import type mongoose from "mongoose";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/mongoose";
@@ -7,6 +8,54 @@ import { Button } from "@/components/ui/button";
 import { MailOpen, Plus, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { InvitationCard } from "@/components/notifications/invitation-card";
+
+interface LeanRecommendedProject {
+  _id: mongoose.Types.ObjectId;
+  title: string;
+  problemStatement: string;
+  requiredSkills?: string[];
+  matchScore?: number;
+}
+
+interface LeanOwnedProject {
+  _id: mongoose.Types.ObjectId;
+  title: string;
+  status: string;
+  teamSizeMax: number;
+}
+
+interface PopulatedProjectRef {
+  _id: mongoose.Types.ObjectId;
+  title: string;
+  ownerId?: mongoose.Types.ObjectId | null;
+}
+
+interface PopulatedUserRef {
+  name?: string;
+  avatar?: string;
+}
+
+interface LeanMembership {
+  _id: mongoose.Types.ObjectId;
+  role: string;
+  projectId: PopulatedProjectRef | null;
+}
+
+interface LeanInvitation {
+  _id: mongoose.Types.ObjectId;
+  message: string;
+  roleRequested?: string;
+  status: string;
+  createdAt: Date | string;
+  projectId: PopulatedProjectRef | null;
+  invitedBy?: PopulatedUserRef | null;
+}
+
+interface LeanApplication {
+  _id: mongoose.Types.ObjectId;
+  status: string;
+  projectId: PopulatedProjectRef | null;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +75,9 @@ export default async function DashboardPage() {
 
   const uid = user._id;
   const { getRecommendedProjects } = await import("@/lib/matching");
-  let recommendedProjects = await getRecommendedProjects(uid.toString());
+  let recommendedProjects: LeanRecommendedProject[] = await getRecommendedProjects(
+    uid.toString()
+  );
 
   if (recommendedProjects.length === 0) {
     recommendedProjects = (await Project.find({
@@ -36,10 +87,10 @@ export default async function DashboardPage() {
     })
       .sort({ createdAt: -1 })
       .limit(6)
-      .lean()) as any;
+      .lean()) as unknown as LeanRecommendedProject[];
   }
 
-  const [ownedProjects, memberships, receivedInvitations, submittedApplications] =
+  const [ownedProjectsRaw, membershipsRaw, receivedInvitationsRaw, submittedApplicationsRaw] =
     await Promise.all([
       Project.find({ ownerId: uid }).sort({ createdAt: -1 }).lean(),
       TeamMember.find({ userId: uid, removedAt: { $exists: false } })
@@ -56,10 +107,23 @@ export default async function DashboardPage() {
         .lean(),
     ]);
 
+  const ownedProjects = ownedProjectsRaw as unknown as LeanOwnedProject[];
+  const memberships = (membershipsRaw as unknown as LeanMembership[]).filter(
+    (t): t is LeanMembership & { projectId: PopulatedProjectRef } => Boolean(t.projectId?._id)
+  );
+  const receivedInvitations = (receivedInvitationsRaw as unknown as LeanInvitation[]).filter(
+    (inv): inv is LeanInvitation & { projectId: PopulatedProjectRef } => Boolean(inv.projectId?._id)
+  );
+  const submittedApplications = (
+    submittedApplicationsRaw as unknown as LeanApplication[]
+  ).filter((a): a is LeanApplication & { projectId: PopulatedProjectRef } =>
+    Boolean(a.projectId?._id)
+  );
+
   const teamCounts: Record<string, number> = {};
   for (const p of ownedProjects) {
-    teamCounts[(p as any)._id.toString()] = await TeamMember.countDocuments({
-      projectId: (p as any)._id,
+    teamCounts[p._id.toString()] = await TeamMember.countDocuments({
+      projectId: p._id,
       removedAt: { $exists: false },
     });
   }
@@ -106,7 +170,7 @@ export default async function DashboardPage() {
           </p>
         ) : (
           <div className="grid gap-4 md:grid-cols-3">
-            {(recommendedProjects as any[]).map((p) => (
+            {recommendedProjects.map((p) => (
               <Link key={p._id.toString()} href={`/projects/${p._id}`}>
                 <div className="flex h-full flex-col rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40 hover:bg-accent/40">
                   <div className="flex items-start justify-between gap-2">
@@ -128,9 +192,9 @@ export default async function DashboardPage() {
                         {s}
                       </Badge>
                     ))}
-                    {p.requiredSkills?.length > 3 && (
+                    {(p.requiredSkills?.length ?? 0) > 3 && (
                       <Badge variant="outline" className="h-5 text-[10px]">
-                        +{p.requiredSkills.length - 3}
+                        +{(p.requiredSkills?.length ?? 0) - 3}
                       </Badge>
                     )}
                   </div>
@@ -157,7 +221,7 @@ export default async function DashboardPage() {
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {(ownedProjects as any[]).map((p) => (
+            {ownedProjects.map((p) => (
               <Link key={p._id.toString()} href={`/projects/${p._id}`}>
                 <div className="group rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40">
                   <div className="mb-2 flex items-center justify-between">
@@ -187,7 +251,7 @@ export default async function DashboardPage() {
           <p className="text-sm text-muted-foreground">Not part of any team yet.</p>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {(memberships as any[]).map((t) => (
+            {memberships.map((t) => (
               <Link key={t._id.toString()} href={`/team/${t.projectId._id}`}>
                 <div className="group rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40">
                   <h3 className="font-display font-semibold transition-colors group-hover:text-primary">
@@ -211,7 +275,7 @@ export default async function DashboardPage() {
             </h2>
           </div>
           <div className="space-y-3">
-            {(receivedInvitations as any[]).map((inv) => (
+            {receivedInvitations.map((inv) => (
               <InvitationCard
                 key={inv._id.toString()}
                 invite={{
@@ -242,7 +306,7 @@ export default async function DashboardPage() {
           </p>
         ) : (
           <div className="space-y-2">
-            {(submittedApplications as any[]).map((a) => (
+            {submittedApplications.map((a) => (
               <Link key={a._id.toString()} href={`/projects/${a.projectId._id}`}>
                 <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/40">
                   <span className="font-medium">{a.projectId.title}</span>

@@ -2,7 +2,6 @@ import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User } from "@/lib/models";
 import { getUserQuotaSummary } from "@/lib/ai/rate-limiter";
-import { PLANS, FEATURE_COMPARISON } from "@/lib/plans";
 import { PricingClient } from "./pricing-client";
 
 export const dynamic = "force-dynamic";

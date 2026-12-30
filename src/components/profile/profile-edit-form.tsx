@@ -56,7 +56,7 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
     setAvatarPreview(null);
   }
 
-  function handleResumeUpload(url: string, _name?: string) {
+  function handleResumeUpload(url: string) {
     setResumePreview(url);
     toast({ title: "Resume updated" });
   }

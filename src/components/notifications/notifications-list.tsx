@@ -7,7 +7,16 @@ import { timeAgo } from "@/lib/utils";
 import { CheckCheck, Bell } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-export function NotificationsList({ notifications }: { notifications: any[] }) {
+export interface NotificationItem {
+  id: string;
+  type: string;
+  message: string;
+  isRead: boolean;
+  link?: string;
+  createdAt: Date | string;
+}
+
+export function NotificationsList({ notifications }: { notifications: NotificationItem[] }) {
   const router = useRouter();
   const { toast } = useToast();
 

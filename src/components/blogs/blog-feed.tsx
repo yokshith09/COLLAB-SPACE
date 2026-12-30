@@ -7,12 +7,27 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Heart, MessageCircle, Share2, TrendingUp } from "lucide-react";
+import { Heart, Share2, TrendingUp } from "lucide-react";
 import { createBlog, likeBlog } from "@/actions/blog";
 import { timeAgo } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
 
-export function BlogFeed({ initialBlogs }: { initialBlogs: any[] }) {
+export interface BlogFeedItem {
+  id: string;
+  title: string;
+  content: string;
+  tags: string[];
+  likesCount: number;
+  hasLiked: boolean;
+  createdAt: Date | string;
+  author: {
+    id: string;
+    name: string;
+    avatar?: string | null;
+  };
+}
+
+export function BlogFeed({ initialBlogs }: { initialBlogs: BlogFeedItem[] }) {
   const { toast } = useToast();
   const [blogs, setBlogs] = useState(initialBlogs);
   const [title, setTitle] = useState("");
@@ -70,7 +85,7 @@ export function BlogFeed({ initialBlogs }: { initialBlogs: any[] }) {
             <div className="flex items-center gap-3">
               <Avatar>
                 <AvatarImage src={blog.author.avatar || ""} />
-                <AvatarFallback>{blog.author.name[0]}</AvatarFallback>
+                <AvatarFallback>{blog.author?.name?.[0] || "?"}</AvatarFallback>
               </Avatar>
               <div>
                 <p className="font-medium">{blog.author.name}</p>

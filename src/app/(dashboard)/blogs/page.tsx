@@ -1,37 +1,67 @@
+import type mongoose from "mongoose";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User, Blog } from "@/lib/models";
 import { BlogFeed } from "@/components/blogs/blog-feed";
 import { RecentTrends } from "@/components/blogs/recent-trends";
 
+interface LeanUserId {
+  _id: mongoose.Types.ObjectId;
+}
+
+interface PopulatedAuthor {
+  _id: mongoose.Types.ObjectId;
+  name?: string;
+  avatar?: string;
+}
+
+interface RawBlog {
+  _id: mongoose.Types.ObjectId;
+  title: string;
+  content: string;
+  tags?: string[];
+  likes?: mongoose.Types.ObjectId[];
+  createdAt: Date;
+  authorId: PopulatedAuthor | null;
+}
+
 export default async function BlogsPage() {
   const session = await auth();
   await connectDB();
 
-  let currentUser: any = null;
+  let currentUser: LeanUserId | null = null;
   if (session?.user?.email) {
-    currentUser = await User.findOne({ email: session.user.email }).select("_id").lean();
+    currentUser = (await User.findOne({ email: session.user.email })
+      .select("_id")
+      .lean()) as LeanUserId | null;
   }
 
-  const rawBlogs = await Blog.find()
+  const rawBlogs = (await Blog.find()
     .sort({ createdAt: -1 })
     .populate("authorId", "name avatar")
-    .lean();
+    .lean()) as unknown as RawBlog[];
 
-  const blogs = (rawBlogs as any[]).map((b) => ({
-    id: b._id.toString(),
-    title: b.title,
-    content: b.content,
-    tags: b.tags || [],
-    likesCount: b.likes.length,
-    hasLiked: currentUser ? b.likes.some((id: any) => id.toString() === currentUser._id.toString()) : false,
-    createdAt: b.createdAt,
-    author: {
-      id: b.authorId._id.toString(),
-      name: b.authorId.name,
-      avatar: b.authorId.avatar,
-    },
-  }));
+  const currentUserId = currentUser?._id?.toString();
+
+  const blogs = rawBlogs.map((b) => {
+    const likes = b.likes || [];
+    return {
+      id: b._id.toString(),
+      title: b.title,
+      content: b.content,
+      tags: b.tags || [],
+      likesCount: likes.length,
+      hasLiked: currentUserId
+        ? likes.some((id) => id.toString() === currentUserId)
+        : false,
+      createdAt: b.createdAt,
+      author: {
+        id: b.authorId?._id?.toString() || "",
+        name: b.authorId?.name || "Deleted User",
+        avatar: b.authorId?.avatar,
+      },
+    };
+  });
 
   // Simple trends algorithm: count tag frequency in the latest blogs
   const tagCounts: Record<string, number> = {};

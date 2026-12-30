@@ -1,25 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/use-toast";
 import { upgradeUserPlan, cancelUserSubscription } from "@/actions/subscription";
-import { PLANS, FEATURE_COMPARISON, type PlanType } from "@/lib/plans";
+import { PLANS, FEATURE_COMPARISON } from "@/lib/plans";
 import type { UserQuotaSummary } from "@/lib/ai/rate-limiter";
 import {
   Sparkles,
   CheckCircle2,
   XCircle,
   Crown,
-  Zap,
   Loader2,
-  ArrowRight,
-  ShieldCheck,
-  HelpCircle,
-  TrendingUp,
 } from "lucide-react";
 
 interface Props {

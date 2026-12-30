@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { authenticate } from "@/actions/auth";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +18,6 @@ function getSafeCallbackUrl() {
 }
 
 export function SignInForm() {
-  const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -48,7 +46,8 @@ export function SignInForm() {
     } catch (error) {
       console.error("SIGN_IN_EXCEPTION", error);
       // Only set error if it's not a Next.js redirect
-      if (!(error as any).message?.includes("NEXT_REDIRECT")) {
+      const message = error instanceof Error ? error.message : "";
+      if (!message.includes("NEXT_REDIRECT")) {
         setError("Sign in failed. Please try again.");
       }
     } finally {

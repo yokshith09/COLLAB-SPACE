@@ -2,7 +2,7 @@
 
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
-import { User, Blog, type IUser } from "@/lib/models";
+import { User, Blog } from "@/lib/models";
 import { revalidatePath } from "next/cache";
 
 export async function createBlog(data: { title: string; content: string; tags: string[] }) {

@@ -1,4 +1,4 @@
-import { auth } from "@/auth";
+import type mongoose from "mongoose";
 import { connectDB } from "@/lib/mongoose";
 import { User } from "@/lib/models";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -6,14 +6,22 @@ import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { Trophy, Medal, Award } from "lucide-react";
 
+interface LeaderboardUser {
+  _id: mongoose.Types.ObjectId;
+  name?: string;
+  avatar?: string;
+  points?: number;
+  badges?: string[];
+}
+
 export default async function LeaderboardPage() {
   await connectDB();
   
   // Get top 50 users sorted by points
-  const topUsers = await User.find({ points: { $gt: 0 } })
+  const topUsers = (await User.find({ points: { $gt: 0 } })
     .sort({ points: -1 })
     .limit(50)
-    .lean();
+    .lean()) as unknown as LeaderboardUser[];
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
@@ -40,8 +48,10 @@ export default async function LeaderboardPage() {
               No points awarded yet. Start collaborating to climb the ranks!
             </div>
           ) : (
-            topUsers.map((u: any, index: number) => {
+            topUsers.map((u, index) => {
               const isTop3 = index < 3;
+              const userName = u.name || "Deleted User";
+              const badges = u.badges || [];
               return (
                 <div 
                   key={u._id.toString()} 
@@ -59,25 +69,25 @@ export default async function LeaderboardPage() {
                       <Avatar className={`h-12 w-12 border-2 ${isTop3 ? 'border-primary/50' : 'border-transparent'}`}>
                         <AvatarImage src={u.avatar || ""} />
                         <AvatarFallback className={isTop3 ? 'bg-primary/10 text-primary font-bold' : ''}>
-                          {u.name[0]}
+                          {userName[0] || "?"}
                         </AvatarFallback>
                       </Avatar>
                     </Link>
                     
                     <div className="min-w-0">
                       <Link href={`/profile/${u._id.toString()}`} className="hover:underline">
-                        <h3 className="font-semibold text-lg truncate">{u.name}</h3>
+                        <h3 className="font-semibold text-lg truncate">{userName}</h3>
                       </Link>
                       
                       <div className="flex flex-wrap gap-1 mt-1">
-                        {(u.badges || []).slice(0, 3).map((badge: string) => (
+                        {badges.slice(0, 3).map((badge) => (
                           <Badge key={badge} variant="secondary" className="text-[10px] px-1.5 py-0">
                             <Award className="w-3 h-3 mr-1 text-primary/70" />
                             {badge}
                           </Badge>
                         ))}
-                        {(u.badges?.length || 0) > 3 && (
-                          <span className="text-[10px] text-muted-foreground ml-1">+{u.badges.length - 3}</span>
+                        {badges.length > 3 && (
+                          <span className="text-[10px] text-muted-foreground ml-1">+{badges.length - 3}</span>
                         )}
                       </div>
                     </div>

@@ -23,7 +23,7 @@ export async function awardPoints(userId: string, points: number) {
     // Check for new badges
     const currentBadges = new Set(user.badges || []);
     
-    for (const [key, badge] of Object.entries(BADGES)) {
+    for (const badge of Object.values(BADGES)) {
       if (user.points >= badge.threshold && !currentBadges.has(badge.name)) {
         currentBadges.add(badge.name);
       }

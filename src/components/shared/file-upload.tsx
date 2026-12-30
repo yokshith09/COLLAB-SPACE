@@ -1,20 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
-import { Upload, X, FileText, Loader2 } from "lucide-react";
+import { Upload, Loader2 } from "lucide-react";
 
 interface FileUploadProps {
-  projectId: string;
+  projectId?: string;
   onUploadComplete?: (url: string, name: string) => void;
   accept?: string;
   maxSize?: number;
   buttonText?: string;
 }
 
-export function FileUpload({ projectId, onUploadComplete, accept = "*", maxSize = 10 * 1024 * 1024, buttonText = "Upload File" }: FileUploadProps) {
+export function FileUpload({ onUploadComplete, accept = "*", maxSize = 10 * 1024 * 1024, buttonText = "Upload File" }: FileUploadProps) {
   const { toast } = useToast();
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);

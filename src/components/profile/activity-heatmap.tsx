@@ -28,13 +28,13 @@ export async function ActivityHeatmap({ userId }: { userId: string }) {
     return d.toISOString().split("T")[0];
   };
 
-  for (const p of projects) {
-    const d = formatDate((p as any).createdAt);
+  for (const p of projects as unknown as Array<{ createdAt: Date }>) {
+    const d = formatDate(p.createdAt);
     activityMap[d] = (activityMap[d] || 0) + 1;
   }
   
-  for (const a of applications) {
-    const d = formatDate((a as any).createdAt);
+  for (const a of applications as unknown as Array<{ createdAt: Date }>) {
+    const d = formatDate(a.createdAt);
     activityMap[d] = (activityMap[d] || 0) + 1;
   }
 

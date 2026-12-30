@@ -7,8 +7,6 @@ export { Note } from "./Note";
 export { Task } from "./Task";
 export { Notification } from "./Notification";
 export { Blog } from "./Blog";
-export { PRD, type IPRD, type IPRDFeature, type IPRDTechStack, type IPRDApiEndpoint } from "./PRD";
-export { Milestone, type IMilestone, type IMilestoneDeliverable, type MilestoneStatus } from "./Milestone";
 export { Community, type ICommunity } from "./Community";
 export { CommunityMember, type ICommunityMember, type CommunityMemberRole } from "./CommunityMember";
 export { CommunityEvent, type ICommunityEvent, type CommunityEventFormat } from "./CommunityEvent";
