@@ -91,7 +91,7 @@ export function CommandFeatureList() {
                 }`}
               >
                 <div className="flex w-full items-center justify-between gap-4">
-                  <span className="font-display text-[clamp(1.8rem,4.4vw,3.9rem)] font-normal leading-[1.02] tracking-[-0.02em]">
+                  <span className="font-display text-[clamp(1.4rem,4.4vw,3.9rem)] font-normal leading-[1.04] tracking-[-0.02em]">
                     {item.name}
                   </span>
                   <span className="hidden items-center gap-1 sm:flex">

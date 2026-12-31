@@ -13,10 +13,13 @@ export interface IBlog extends Document {
 
 const BlogSchema = new Schema<IBlog>(
   {
-    title: { type: String, required: true },
-    content: { type: String, required: true },
+    title: { type: String, required: true, trim: true, maxlength: 150 },
+    content: { type: String, required: true, trim: true, maxlength: 10000 },
     authorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    tags: [{ type: String }],
+    tags: {
+      type: [{ type: String, trim: true, maxlength: 30 }],
+      default: [],
+    },
     likes: [{ type: Schema.Types.ObjectId, ref: "User" }],
   },
   { timestamps: true }

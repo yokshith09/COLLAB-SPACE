@@ -10,29 +10,49 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { createProject } from "@/actions/project";
+import { linkProjectToCommunity } from "@/actions/community";
 import type { ProjectType } from "@/lib/models/Project";
+
+interface DefaultCommunity {
+  id: string;
+  name: string;
+  slug: string;
+}
 
 interface Props {
   skills: string[];
   domains: string[];
   activeCount: number;
   maxActive: number;
+  maxTeamSize?: number;
   userId: string;
+  defaultType?: ProjectType;
+  defaultEventName?: string;
+  defaultCommunity?: DefaultCommunity | null;
 }
 
-export function CreateProjectForm({ skills, domains }: Props) {
+export function CreateProjectForm({
+  skills,
+  domains,
+  maxTeamSize = 8,
+  defaultType = "PROJECT",
+  defaultEventName = "",
+  defaultCommunity = null,
+}: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
-  const [projectType, setProjectType] = useState<ProjectType>("PROJECT");
-  const [eventName, setEventName] = useState("");
+  const [projectType, setProjectType] = useState<ProjectType>(
+    defaultType === "HACKATHON" ? "HACKATHON" : "PROJECT"
+  );
+  const [eventName, setEventName] = useState(defaultEventName);
   const [track, setTrack] = useState("");
   const [prizeOrGoal, setPrizeOrGoal] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [problemStatement, setProblemStatement] = useState("");
   const [domain, setDomain] = useState("");
-  const [teamSizeMax, setTeamSizeMax] = useState(5);
+  const [teamSizeMax, setTeamSizeMax] = useState(Math.min(5, maxTeamSize));
   const [deadline, setDeadline] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
@@ -61,15 +81,53 @@ export function CreateProjectForm({ skills, domains }: Props) {
           : undefined,
     });
 
-    setLoading(false);
-
     if (result.error) {
+      setLoading(false);
       toast({ title: "Error", description: result.error, variant: "destructive" });
-    } else if (result.id) {
-      toast({ title: "Project created!" });
+      return;
+    }
+
+    if (result.id) {
+      if (defaultCommunity?.id) {
+        try {
+          const linkResult = await linkProjectToCommunity(defaultCommunity.id, result.id);
+          if (linkResult.error) {
+            toast({
+              title: "Project created, but community link failed",
+              description: linkResult.error,
+              variant: "destructive",
+            });
+          } else {
+            toast({
+              title:
+                projectType === "HACKATHON"
+                  ? "Hackathon team registered!"
+                  : "Project created!",
+              description: `Linked to ${defaultCommunity.name}.`,
+            });
+          }
+        } catch {
+          toast({
+            title: "Project created, but community link failed",
+            description: `You can link it manually inside ${defaultCommunity.name}.`,
+            variant: "destructive",
+          });
+        }
+      } else {
+        toast({
+          title:
+            projectType === "HACKATHON"
+              ? "Hackathon team created!"
+              : "Project created!",
+        });
+      }
+      setLoading(false);
       router.push(`/projects/${result.id}`);
       router.refresh();
+      return;
     }
+
+    setLoading(false);
   }
 
   function toggleSkill(skill: string) {
@@ -80,6 +138,25 @@ export function CreateProjectForm({ skills, domains }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      {defaultCommunity && (
+        <div className="flex items-center gap-3 rounded-xl border border-[#E5E5E0] bg-[#FAFAF8] px-4 py-3 text-sm text-[#111113] dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-100">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
+            <Trophy className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate font-medium leading-snug">
+              Registering team inside{" "}
+              <span className="font-semibold text-[#1D4ED8] dark:text-blue-400">
+                {defaultCommunity.name}
+              </span>
+            </p>
+            <p className="font-mono text-[11px] text-[#56565c] dark:text-zinc-400">
+              Automatically linked to this community on creation
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2.5">
         <Label>Project Type</Label>
         <div
@@ -225,6 +302,7 @@ export function CreateProjectForm({ skills, domains }: Props) {
           id="title"
           name="title"
           required
+          maxLength={100}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Smart Campus App"
@@ -232,32 +310,44 @@ export function CreateProjectForm({ skills, domains }: Props) {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="description">
-          Description <span className="text-muted-foreground font-normal">(Markdown supported)</span>
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="description">
+            Description <span className="text-muted-foreground font-normal">(Markdown supported)</span>
+          </Label>
+          <span className="font-mono text-[11px] text-[#64748b] tabular">
+            {description.length}/5000
+          </span>
+        </div>
         <Textarea
           id="description"
           name="description"
           required
+          maxLength={5000}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Brief overview of what you are building..."
-          rows={3}
+          rows={4}
         />
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="problemStatement">
-          Problem Statement <span className="text-muted-foreground font-normal">(Markdown supported)</span>
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="problemStatement">
+            Problem Statement <span className="text-muted-foreground font-normal">(Markdown supported)</span>
+          </Label>
+          <span className="font-mono text-[11px] text-[#64748b] tabular">
+            {problemStatement.length}/2500
+          </span>
+        </div>
         <Textarea
           id="problemStatement"
           name="problemStatement"
           required
+          maxLength={2500}
           value={problemStatement}
           onChange={(e) => setProblemStatement(e.target.value)}
           placeholder="What problem are you solving and who is it for?"
-          rows={3}
+          rows={4}
         />
       </div>
 
@@ -279,13 +369,13 @@ export function CreateProjectForm({ skills, domains }: Props) {
           </select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="teamSizeMax">Team Size (2–8)</Label>
+          <Label htmlFor="teamSizeMax">Team Size (2–{maxTeamSize})</Label>
           <Input
             id="teamSizeMax"
             name="teamSizeMax"
             type="number"
             min={2}
-            max={8}
+            max={maxTeamSize}
             value={teamSizeMax}
             onChange={(e) => setTeamSizeMax(Number(e.target.value))}
           />
@@ -341,7 +431,13 @@ export function CreateProjectForm({ skills, domains }: Props) {
       </div>
 
       <Button type="submit" disabled={loading} className="w-full h-11 text-sm font-semibold">
-        {loading ? "Creating Project..." : "Create Project"}
+        {loading
+          ? projectType === "HACKATHON"
+            ? "Registering Team..."
+            : "Creating Project..."
+          : projectType === "HACKATHON"
+            ? "Register Hackathon Team"
+            : "Create Project"}
       </Button>
     </form>
   );

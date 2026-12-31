@@ -185,7 +185,7 @@ export function AwardHero({ projectCount, builderCount }: AwardHeroProps) {
             {builderCount || 450}+ builders shipping across {projectCount || 120}+ open projects
           </motion.div>
 
-          <h1 className="text-[clamp(3rem,7.2vw,6.4rem)] font-semibold leading-[0.94] tracking-[-0.05em] text-[#111113]">
+          <h1 className="text-[clamp(2.35rem,7.2vw,6.4rem)] font-semibold leading-[0.94] tracking-[-0.05em] text-[#111113]">
             <span className="block overflow-hidden pb-[0.04em]">
               <motion.span
                 className="block"
@@ -279,19 +279,19 @@ export function AwardHero({ projectCount, builderCount }: AwardHeroProps) {
 
             {/* Top Studio Window Chrome */}
             <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <div className="flex gap-1.5" aria-hidden="true">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#3b82f6]" />
                   <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
                   <span className="h-2.5 w-2.5 rounded-full bg-[#10b981]" />
                 </div>
-                <span className="flex items-center gap-1.5 text-[13px] font-medium text-white/90">
-                  <Terminal className="h-3.5 w-3.5 text-[#60a5fa]" />
-                  collabspace / campus-transit
+                <span className="flex items-center gap-1.5 text-[12px] font-medium text-white/90 sm:text-[13px]">
+                  <Terminal className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" />
+                  <span className="truncate">collabspace / campus-transit</span>
                 </span>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <button
                   type="button"
                   onClick={handleCopy}
@@ -541,7 +541,7 @@ export function AwardHero({ projectCount, builderCount }: AwardHeroProps) {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2">
                 {BUILDERS.map((b) => (
                   <button
                     key={b.id}

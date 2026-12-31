@@ -17,7 +17,7 @@ const TeamMemberSchema = new Schema<ITeamMember>(
     role: { type: String, default: "member" },
     joinedAt: { type: Date, default: Date.now },
     removedAt: { type: Date },
-    removalReason: { type: String },
+    removalReason: { type: String, trim: true, maxlength: 500 },
   }
 );
 

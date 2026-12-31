@@ -19,19 +19,23 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
+  Trophy,
   Unlink,
   Users,
 } from "lucide-react";
 import type { CommunityEventFormat, CommunityMemberRole } from "@/lib/models";
+import type { IProjectHackathon, ProjectType } from "@/lib/models/Project";
 import {
   createCommunityEvent,
   joinCommunity,
   leaveCommunity,
   linkProjectToCommunity,
   removeCommunityMember,
+  rotateCommunityInviteCode,
   toggleEventRsvp,
   unlinkProjectFromCommunity,
   updateCommunityMemberRole,
@@ -103,6 +107,8 @@ export interface CommunityHubBuild {
   domain: string;
   status: string;
   requiredSkills: string[];
+  projectType?: ProjectType;
+  hackathon?: IProjectHackathon;
   owner: {
     id: string;
     name: string;
@@ -202,6 +208,9 @@ const PROJECT_STATUS_LABEL: Record<string, string> = {
 
 function formatEventSchedule(startsAtIso: string, endsAtIso?: string | null): string {
   const start = new Date(startsAtIso);
+  if (Number.isNaN(start.getTime())) {
+    return "Date TBD";
+  }
   const datePart = new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     month: "short",
@@ -218,6 +227,9 @@ function formatEventSchedule(startsAtIso: string, endsAtIso?: string | null): st
   }
 
   const end = new Date(endsAtIso);
+  if (Number.isNaN(end.getTime())) {
+    return `${datePart} · ${startTime}`;
+  }
   const sameDay = start.toDateString() === end.toDateString();
   const endTime = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
@@ -273,6 +285,8 @@ export function CommunityHub({
   const [joining, setJoining] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [inviteCodeOverride, setInviteCodeOverride] = useState<string | undefined>(undefined);
+  const [rotatingInvite, setRotatingInvite] = useState(false);
 
   const [rsvpOverrides, setRsvpOverrides] = useState<
     Record<string, { isGoing: boolean; attendeeCount: number }>
@@ -330,6 +344,8 @@ export function CommunityHub({
   const isAdmin = viewer.role === "ADMIN";
   const isModOrAdmin = viewer.role === "ADMIN" || viewer.role === "MODERATOR";
   const canManageAnnouncement = isModOrAdmin || viewer.isCreator;
+  const activeInviteCode = inviteCodeOverride ?? community.inviteCode;
+  const displayedMemberCount = isPrivatePreviewOnly ? memberCount : membersState.length;
 
   const activeAnnouncement =
     announcementOverride !== undefined
@@ -373,50 +389,69 @@ export function CommunityHub({
     }
 
     setJoining(true);
-    const result = await joinCommunity(community.id, viewer.validInviteCode);
-    setJoining(false);
+    try {
+      const result = await joinCommunity(community.id, viewer.validInviteCode);
+      if (result.error) {
+        toast({
+          title: "Could not join",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      toast({
+        title: result.alreadyMember ? "You are already a member" : `Joined ${community.name}`,
+      });
+      router.refresh();
+    } catch {
       toast({
         title: "Could not join",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setJoining(false);
     }
-
-    toast({
-      title: result.alreadyMember ? "You are already a member" : `Joined ${community.name}`,
-    });
-    router.refresh();
   }
 
   async function handleLeave() {
     setLeaving(true);
-    const result = await leaveCommunity(community.id);
-    setLeaving(false);
+    try {
+      const result = await leaveCommunity(community.id);
+      if (result.error) {
+        toast({
+          title: "Cannot leave community",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      toast({ title: `Left ${community.name}` });
+      if (community.isPrivate) {
+        router.push("/communities");
+      } else {
+        router.refresh();
+      }
+    } catch {
       toast({
         title: "Cannot leave community",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
-    }
-
-    toast({ title: `Left ${community.name}` });
-    if (community.isPrivate) {
-      router.push("/communities");
-    } else {
-      router.refresh();
+    } finally {
+      setLeaving(false);
     }
   }
 
   async function handleCopyInvite() {
-    if (!community.inviteCode) return;
-    const url = `${window.location.origin}/communities/${community.slug}?invite=${encodeURIComponent(community.inviteCode)}`;
+    if (!activeInviteCode) return;
+    const url = `${window.location.origin}/communities/${community.slug}?invite=${encodeURIComponent(activeInviteCode)}`;
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
       await navigator.clipboard.writeText(url);
       setCopiedInvite(true);
       toast({ title: "Invite link copied" });
@@ -430,39 +465,110 @@ export function CommunityHub({
     }
   }
 
+  async function handleRotateInvite() {
+    setRotatingInvite(true);
+    try {
+      const result = await rotateCommunityInviteCode(community.id);
+      if (result.error || !result.inviteCode) {
+        toast({
+          title: "Could not rotate invite link",
+          description: result.error ?? "Please try again.",
+          variant: "destructive",
+        });
+        return;
+      }
+      setInviteCodeOverride(result.inviteCode);
+      setCopiedInvite(false);
+      toast({
+        title: "Invite link rotated",
+        description: "Previous invite links are no longer valid.",
+      });
+      router.refresh();
+    } catch {
+      toast({
+        title: "Could not rotate invite link",
+        description: "Network error. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setRotatingInvite(false);
+    }
+  }
+
   async function handleCreateEvent(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setCreatingEvent(true);
-    const result = await createCommunityEvent(community.id, {
-      title: eventTitle.trim(),
-      description: eventDescription.trim(),
-      format: eventFormat,
-      location: eventLocation.trim(),
-      startsAt: eventStartsAt,
-      endsAt: eventEndsAt || null,
-      maxAttendees: eventMaxAttendees ? Number(eventMaxAttendees) : null,
-    });
-    setCreatingEvent(false);
-
-    if (result.error) {
+    const parsedStart = new Date(eventStartsAt);
+    if (!eventStartsAt || Number.isNaN(parsedStart.getTime())) {
       toast({
-        title: "Could not host event",
-        description: result.error,
+        title: "Invalid start time",
+        description: "Please pick a valid start date and time.",
         variant: "destructive",
       });
       return;
     }
 
-    toast({ title: "Event published" });
-    setEventModalOpen(false);
-    setEventTitle("");
-    setEventDescription("");
-    setEventFormat("BUILD_NIGHT");
-    setEventLocation("");
-    setEventStartsAt("");
-    setEventEndsAt("");
-    setEventMaxAttendees("");
-    router.refresh();
+    let endsAtIso: string | null = null;
+    if (eventEndsAt) {
+      const parsedEnd = new Date(eventEndsAt);
+      if (Number.isNaN(parsedEnd.getTime())) {
+        toast({
+          title: "Invalid end time",
+          description: "Please pick a valid end date and time.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (parsedEnd.getTime() <= parsedStart.getTime()) {
+        toast({
+          title: "Invalid schedule",
+          description: "End time must be after start time.",
+          variant: "destructive",
+        });
+        return;
+      }
+      endsAtIso = parsedEnd.toISOString();
+    }
+
+    setCreatingEvent(true);
+    try {
+      const result = await createCommunityEvent(community.id, {
+        title: eventTitle.trim(),
+        description: eventDescription.trim(),
+        format: eventFormat,
+        location: eventLocation.trim(),
+        startsAt: parsedStart.toISOString(),
+        endsAt: endsAtIso,
+        maxAttendees: eventMaxAttendees ? Number(eventMaxAttendees) : null,
+      });
+
+      if (result.error) {
+        toast({
+          title: "Could not host event",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
+
+      toast({ title: "Event published" });
+      setEventModalOpen(false);
+      setEventTitle("");
+      setEventDescription("");
+      setEventFormat("BUILD_NIGHT");
+      setEventLocation("");
+      setEventStartsAt("");
+      setEventEndsAt("");
+      setEventMaxAttendees("");
+      router.refresh();
+    } catch {
+      toast({
+        title: "Could not host event",
+        description: "Network error. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setCreatingEvent(false);
+    }
   }
 
   async function handleToggleRsvp(eventId: string) {
@@ -479,107 +585,147 @@ export function CommunityHub({
     }
 
     setRsvpPendingId(eventId);
-    const result = await toggleEventRsvp(eventId);
-    setRsvpPendingId(null);
+    try {
+      const result = await toggleEventRsvp(eventId);
+      if (result.error) {
+        toast({
+          title: "RSVP failed",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      if (typeof result.going === "boolean" && typeof result.attendeeCount === "number") {
+        setRsvpOverrides((prev) => ({
+          ...prev,
+          [eventId]: {
+            isGoing: result.going as boolean,
+            attendeeCount: result.attendeeCount as number,
+          },
+        }));
+        toast({
+          title: result.going ? "You're going!" : "RSVP cancelled",
+        });
+      }
+    } catch {
       toast({
         title: "RSVP failed",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
-    }
-
-    if (typeof result.going === "boolean" && typeof result.attendeeCount === "number") {
-      setRsvpOverrides((prev) => ({
-        ...prev,
-        [eventId]: {
-          isGoing: result.going as boolean,
-          attendeeCount: result.attendeeCount as number,
-        },
-      }));
-      toast({
-        title: result.going ? "You're going!" : "RSVP cancelled",
-      });
+    } finally {
+      setRsvpPendingId(null);
     }
   }
 
   async function handleLinkProject(projectId: string) {
     setLinkingProjectId(projectId);
-    const result = await linkProjectToCommunity(community.id, projectId);
-    setLinkingProjectId(null);
+    try {
+      const result = await linkProjectToCommunity(community.id, projectId);
+      if (result.error) {
+        toast({
+          title: "Could not link project",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      toast({ title: "Project linked to community" });
+      setLinkModalOpen(false);
+      router.refresh();
+    } catch {
       toast({
         title: "Could not link project",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setLinkingProjectId(null);
     }
-
-    toast({ title: "Project linked to community" });
-    setLinkModalOpen(false);
-    router.refresh();
   }
 
   async function handleUnlinkProject(projectId: string) {
     setUnlinkingProjectId(projectId);
-    const result = await unlinkProjectFromCommunity(community.id, projectId);
-    setUnlinkingProjectId(null);
+    try {
+      const result = await unlinkProjectFromCommunity(community.id, projectId);
+      if (result.error) {
+        toast({
+          title: "Could not unlink project",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      toast({ title: "Project unlinked" });
+      router.refresh();
+    } catch {
       toast({
         title: "Could not unlink project",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setUnlinkingProjectId(null);
     }
-
-    toast({ title: "Project unlinked" });
-    router.refresh();
   }
 
   async function handleRoleChange(targetUserId: string, nextRole: CommunityMemberRole) {
     setMemberActionId(targetUserId);
-    const result = await updateCommunityMemberRole(community.id, targetUserId, nextRole);
-    setMemberActionId(null);
+    try {
+      const result = await updateCommunityMemberRole(community.id, targetUserId, nextRole);
+      if (result.error) {
+        toast({
+          title: "Could not update role",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      setRoleOverrides((prev) => ({ ...prev, [targetUserId]: nextRole }));
+      toast({ title: "Role updated" });
+      router.refresh();
+    } catch {
       toast({
         title: "Could not update role",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setMemberActionId(null);
     }
-
-    setRoleOverrides((prev) => ({ ...prev, [targetUserId]: nextRole }));
-    toast({ title: "Role updated" });
-    router.refresh();
   }
 
   async function handleRemoveMember(targetUserId: string, targetName: string) {
     setMemberActionId(targetUserId);
-    const result = await removeCommunityMember(community.id, targetUserId);
-    setMemberActionId(null);
+    try {
+      const result = await removeCommunityMember(community.id, targetUserId);
+      if (result.error) {
+        toast({
+          title: "Could not remove member",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      setRemovedMemberIds((prev) =>
+        prev.includes(targetUserId) ? prev : [...prev, targetUserId]
+      );
+      toast({ title: `Removed ${targetName}` });
+      router.refresh();
+    } catch {
       toast({
         title: "Could not remove member",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setMemberActionId(null);
     }
-
-    setRemovedMemberIds((prev) =>
-      prev.includes(targetUserId) ? prev : [...prev, targetUserId]
-    );
-    toast({ title: `Removed ${targetName}` });
-    router.refresh();
   }
 
   function openAnnouncementModal() {
@@ -614,25 +760,34 @@ export function CommunityHub({
       updatedAt: new Date().toISOString(),
     });
 
-    const result = await updatePinnedAnnouncement(community.id, { title, body });
-    setSavingAnnouncement(false);
+    try {
+      const result = await updatePinnedAnnouncement(community.id, { title, body });
+      if (result.error) {
+        setAnnouncementOverride(prevOverride);
+        toast({
+          title: "Could not save announcement",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      if (result.pinnedAnnouncement) {
+        setAnnouncementOverride(result.pinnedAnnouncement);
+      }
+      setAnnouncementModalOpen(false);
+      toast({ title: activeAnnouncement ? "Announcement updated" : "Announcement pinned" });
+      router.refresh();
+    } catch {
       setAnnouncementOverride(prevOverride);
       toast({
         title: "Could not save announcement",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setSavingAnnouncement(false);
     }
-
-    if (result.pinnedAnnouncement) {
-      setAnnouncementOverride(result.pinnedAnnouncement);
-    }
-    setAnnouncementModalOpen(false);
-    toast({ title: activeAnnouncement ? "Announcement updated" : "Announcement pinned" });
-    router.refresh();
   }
 
   async function handleUnpinAnnouncement() {
@@ -640,21 +795,30 @@ export function CommunityHub({
     setUnpinningAnnouncement(true);
     setAnnouncementOverride(null);
 
-    const result = await updatePinnedAnnouncement(community.id, null);
-    setUnpinningAnnouncement(false);
+    try {
+      const result = await updatePinnedAnnouncement(community.id, null);
+      if (result.error) {
+        setAnnouncementOverride(prevOverride);
+        toast({
+          title: "Could not unpin announcement",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (result.error) {
+      toast({ title: "Announcement unpinned" });
+      router.refresh();
+    } catch {
       setAnnouncementOverride(prevOverride);
       toast({
         title: "Could not unpin announcement",
-        description: result.error,
+        description: "Network error. Please try again.",
         variant: "destructive",
       });
-      return;
+    } finally {
+      setUnpinningAnnouncement(false);
     }
-
-    toast({ title: "Announcement unpinned" });
-    router.refresh();
   }
 
   const tabs: { id: HubTab; label: string; count?: number }[] = [
@@ -671,6 +835,16 @@ export function CommunityHub({
       ev.attendeeCount >= ev.maxAttendees &&
       !ev.isGoing;
     const locationIsLink = isSafeHttpUrl(ev.location);
+    const normalizedEventTitle = ev.title.trim().toLowerCase();
+    const registeredTeamCount =
+      ev.format === "HACKATHON"
+        ? initialBuilds.filter(
+            (build) =>
+              build.projectType === "HACKATHON" &&
+              (build.hackathon?.eventName ?? "").trim().toLowerCase() ===
+                normalizedEventTitle
+          ).length
+        : 0;
 
     return (
       <article
@@ -695,11 +869,19 @@ export function CommunityHub({
                 </span>
               )}
             </div>
-            <span className="font-mono text-[12px] font-medium text-[#56565c] tabular">
-              {ev.maxAttendees
-                ? `${ev.attendeeCount}/${ev.maxAttendees} going`
-                : `${ev.attendeeCount} going`}
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5 font-mono text-[12px] font-medium tabular">
+              {ev.format === "HACKATHON" && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-200">
+                  <Trophy className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                  {registeredTeamCount} {registeredTeamCount === 1 ? "team" : "teams"}
+                </span>
+              )}
+              <span className="text-[#56565c]">
+                {ev.maxAttendees
+                  ? `${ev.attendeeCount}/${ev.maxAttendees} going`
+                  : `${ev.attendeeCount} going`}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -724,7 +906,7 @@ export function CommunityHub({
                 className="inline-flex items-center gap-1 text-[#1d4ed8] hover:underline"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                <span className="max-w-[240px] truncate">{ev.location}</span>
+                <span className="max-w-[190px] truncate sm:max-w-[240px]">{ev.location}</span>
               </a>
             ) : (
               <span className="inline-flex items-center gap-1.5">
@@ -736,45 +918,68 @@ export function CommunityHub({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#efefe9] pt-4">
-          <Link
-            href={`/profile/${ev.host.id}`}
-            className="flex items-center gap-2 text-[12px] text-[#56565c] hover:text-[#111113]"
-          >
-            <Avatar className="h-5 w-5 border border-[#e5e5e0]">
-              <AvatarImage src={ev.host.avatar} alt={ev.host.name} />
-              <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
-                {ev.host.name[0] || "H"}
-              </AvatarFallback>
-            </Avatar>
-            <span>Hosted by {ev.host.name}</span>
-          </Link>
+          {ev.host.id ? (
+            <Link
+              href={`/profile/${ev.host.id}`}
+              className="flex items-center gap-2 text-[12px] text-[#56565c] hover:text-[#111113]"
+            >
+              <Avatar className="h-5 w-5 border border-[#e5e5e0]">
+                <AvatarImage src={ev.host.avatar} alt={ev.host.name} />
+                <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
+                  {ev.host.name[0] || "H"}
+                </AvatarFallback>
+              </Avatar>
+              <span>Hosted by {ev.host.name}</span>
+            </Link>
+          ) : (
+            <span className="flex items-center gap-2 text-[12px] text-[#56565c]">
+              <Avatar className="h-5 w-5 border border-[#e5e5e0]">
+                <AvatarImage src={ev.host.avatar} alt={ev.host.name} />
+                <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
+                  {ev.host.name[0] || "H"}
+                </AvatarFallback>
+              </Avatar>
+              <span>Hosted by {ev.host.name}</span>
+            </span>
+          )}
 
           {!isPast && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={rsvpPendingId === ev.id || isFull || !isMember}
-              onClick={() => handleToggleRsvp(ev.id)}
-              className={`h-9 gap-1.5 rounded-full px-4 text-[13px] font-medium transition-colors ${
-                ev.isGoing
-                  ? "border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]"
-                  : "bg-[#111113] text-white hover:bg-[#1d4ed8]"
-              }`}
-            >
-              {ev.isGoing ? (
-                <>
-                  <Check className="h-3.5 w-3.5" /> Going
-                </>
-              ) : isFull ? (
-                "Event full"
-              ) : !isMember ? (
-                "Join to RSVP"
-              ) : rsvpPendingId === ev.id ? (
-                "Saving..."
-              ) : (
-                "RSVP"
+            <div className="flex flex-wrap items-center gap-2">
+              {ev.format === "HACKATHON" && (
+                <Link
+                  href={`/projects/new?type=HACKATHON&event=${encodeURIComponent(ev.title)}&community=${encodeURIComponent(community.slug)}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-4 text-[13px] font-medium text-amber-800 transition-colors hover:border-amber-400 hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                >
+                  <Trophy className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  Register a team
+                </Link>
               )}
-            </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={rsvpPendingId === ev.id || isFull}
+                onClick={() => handleToggleRsvp(ev.id)}
+                className={`h-9 gap-1.5 rounded-full px-4 text-[13px] font-medium transition-colors ${
+                  ev.isGoing
+                    ? "border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857] hover:bg-[#d1fae5]"
+                    : "bg-[#111113] text-white hover:bg-[#1d4ed8]"
+                }`}
+              >
+                {ev.isGoing ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" /> Going
+                  </>
+                ) : isFull ? (
+                  "Event full"
+                ) : !isMember ? (
+                  "Join to RSVP"
+                ) : rsvpPendingId === ev.id ? (
+                  "Saving..."
+                ) : (
+                  "RSVP"
+                )}
+              </Button>
+            </div>
           )}
         </div>
       </article>
@@ -813,23 +1018,35 @@ export function CommunityHub({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-[13px] text-[#56565c]">
-              <Link
-                href={`/profile/${community.creator.id}`}
-                className="inline-flex items-center gap-2 font-medium text-[#111113] hover:text-[#1d4ed8]"
-              >
-                <Avatar className="h-6 w-6 border border-[#e5e5e0]">
-                  <AvatarImage src={community.creator.avatar} alt={community.creator.name} />
-                  <AvatarFallback className="bg-[#f4f4f0] text-[10px] font-semibold text-[#111113]">
-                    {community.creator.name[0] || "C"}
-                  </AvatarFallback>
-                </Avatar>
-                <span>Created by {community.creator.name}</span>
-              </Link>
+              {community.creator.id ? (
+                <Link
+                  href={`/profile/${community.creator.id}`}
+                  className="inline-flex items-center gap-2 font-medium text-[#111113] hover:text-[#1d4ed8]"
+                >
+                  <Avatar className="h-6 w-6 border border-[#e5e5e0]">
+                    <AvatarImage src={community.creator.avatar} alt={community.creator.name} />
+                    <AvatarFallback className="bg-[#f4f4f0] text-[10px] font-semibold text-[#111113]">
+                      {community.creator.name[0] || "C"}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span>Created by {community.creator.name}</span>
+                </Link>
+              ) : (
+                <span className="inline-flex items-center gap-2 font-medium text-[#111113]">
+                  <Avatar className="h-6 w-6 border border-[#e5e5e0]">
+                    <AvatarImage src={community.creator.avatar} alt={community.creator.name} />
+                    <AvatarFallback className="bg-[#f4f4f0] text-[10px] font-semibold text-[#111113]">
+                      {community.creator.name[0] || "C"}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span>Created by {community.creator.name}</span>
+                </span>
+              )}
 
               <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] text-[#334155] tabular">
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-3.5 w-3.5 text-[#64748b]" />
-                  {memberCount} {memberCount === 1 ? "member" : "members"}
+                  {displayedMemberCount} {displayedMemberCount === 1 ? "member" : "members"}
                 </span>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1">
@@ -846,23 +1063,37 @@ export function CommunityHub({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
-            {isAdmin && community.isPrivate && community.inviteCode && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleCopyInvite}
-                className="h-10 gap-1.5 rounded-full border-[#e5e5e0] bg-[#fafaf8] px-4 text-[13px] font-medium text-[#111113] hover:bg-[#f4f4f0]"
-              >
-                {copiedInvite ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#047857]" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" /> Copy invite link
-                  </>
-                )}
-              </Button>
+            {isAdmin && community.isPrivate && activeInviteCode && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCopyInvite}
+                  className="h-10 gap-1.5 rounded-full border-[#e5e5e0] bg-[#fafaf8] px-4 text-[13px] font-medium text-[#111113] hover:bg-[#f4f4f0]"
+                >
+                  {copiedInvite ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#047857]" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Copy invite link
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={rotatingInvite}
+                  onClick={handleRotateInvite}
+                  title="Rotate invite link"
+                  aria-label="Rotate invite link"
+                  className="h-10 gap-1.5 rounded-full border-[#e5e5e0] bg-[#fafaf8] px-3.5 text-[13px] font-medium text-[#56565c] hover:bg-[#f4f4f0] hover:text-[#111113]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${rotatingInvite ? "animate-spin" : ""}`} />
+                  {rotatingInvite ? "Rotating..." : "Rotate"}
+                </Button>
+              </>
             )}
 
             {isMember ? (
@@ -926,7 +1157,7 @@ export function CommunityHub({
             <div
               role="tablist"
               aria-label="Community sections"
-              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[#ebebe6] bg-[#f4f4f0] p-1"
+              className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-[#ebebe6] bg-[#f4f4f0] p-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {tabs.map((tab) => {
                 const isActive = activeTab === tab.id;
@@ -937,7 +1168,7 @@ export function CommunityHub({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors ${
+                    className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors sm:px-4 ${
                       isActive ? "text-[#111113]" : "text-[#56565c] hover:text-[#111113]"
                     }`}
                   >
@@ -1154,10 +1385,18 @@ export function CommunityHub({
                             key={build.id}
                             className="flex h-full flex-col rounded-2xl border border-[#e5e5e0] bg-white p-5 transition-colors hover:border-[#d4d4ce]"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 text-[11px] font-medium text-[#111113]">
-                                {build.domain}
-                              </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 text-[11px] font-medium text-[#111113]">
+                                  {build.domain}
+                                </span>
+                                {build.projectType === "HACKATHON" && (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/90 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-200">
+                                    <Trophy className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                    Hackathon
+                                  </span>
+                                )}
+                              </div>
                               <span className="font-mono text-[11px] font-medium text-[#56565c]">
                                 {PROJECT_STATUS_LABEL[build.status] ?? build.status}
                               </span>
@@ -1175,6 +1414,13 @@ export function CommunityHub({
                               </p>
                             </Link>
 
+                            {build.projectType === "HACKATHON" && build.hackathon?.eventName && (
+                              <p className="mt-2 line-clamp-1 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                {build.hackathon.eventName}
+                                {build.hackathon.track ? ` · ${build.hackathon.track}` : ""}
+                              </p>
+                            )}
+
                             {build.requiredSkills.length > 0 && (
                               <div className="mt-3 flex flex-wrap gap-1.5">
                                 {build.requiredSkills.slice(0, 3).map((skill) => (
@@ -1191,18 +1437,30 @@ export function CommunityHub({
                             <div className="flex-1" />
 
                             <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#efefe9] pt-3 text-[12px]">
-                              <Link
-                                href={`/profile/${build.owner.id}`}
-                                className="flex min-w-0 items-center gap-2 text-[#56565c] hover:text-[#111113]"
-                              >
-                                <Avatar className="h-5 w-5 border border-[#e5e5e0]">
-                                  <AvatarImage src={build.owner.avatar} alt={build.owner.name} />
-                                  <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
-                                    {build.owner.name[0] || "B"}
-                                  </AvatarFallback>
-                                </Avatar>
-                                <span className="truncate">{build.owner.name}</span>
-                              </Link>
+                              {build.owner.id ? (
+                                <Link
+                                  href={`/profile/${build.owner.id}`}
+                                  className="flex min-w-0 items-center gap-2 text-[#56565c] hover:text-[#111113]"
+                                >
+                                  <Avatar className="h-5 w-5 border border-[#e5e5e0]">
+                                    <AvatarImage src={build.owner.avatar} alt={build.owner.name} />
+                                    <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
+                                      {build.owner.name[0] || "B"}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <span className="truncate">{build.owner.name}</span>
+                                </Link>
+                              ) : (
+                                <span className="flex min-w-0 items-center gap-2 text-[#56565c]">
+                                  <Avatar className="h-5 w-5 border border-[#e5e5e0]">
+                                    <AvatarImage src={build.owner.avatar} alt={build.owner.name} />
+                                    <AvatarFallback className="bg-[#f4f4f0] text-[9px] font-semibold text-[#111113]">
+                                      {build.owner.name[0] || "B"}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <span className="truncate">{build.owner.name}</span>
+                                </span>
+                              )}
 
                               <div className="flex items-center gap-2">
                                 {canUnlink && (
@@ -1397,23 +1655,40 @@ export function CommunityHub({
                       <h2 className="text-[14px] font-semibold uppercase tracking-[0.04em] text-[#64748b]">
                         Community lead
                       </h2>
-                      <Link
-                        href={`/profile/${community.creator.id}`}
-                        className="mt-4 flex items-center gap-3 rounded-xl border border-[#e5e5e0] bg-white p-3 transition-colors hover:border-[#1d4ed8]/45"
-                      >
-                        <Avatar className="h-10 w-10 border border-[#e5e5e0]">
-                          <AvatarImage src={community.creator.avatar} alt={community.creator.name} />
-                          <AvatarFallback className="bg-[#f4f4f0] text-xs font-semibold text-[#111113]">
-                            {community.creator.name[0] || "C"}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                          <p className="truncate text-[14px] font-semibold text-[#111113]">
-                            {community.creator.name}
-                          </p>
-                          <p className="text-[12px] text-[#56565c]">Creator & Admin</p>
+                      {community.creator.id ? (
+                        <Link
+                          href={`/profile/${community.creator.id}`}
+                          className="mt-4 flex items-center gap-3 rounded-xl border border-[#e5e5e0] bg-white p-3 transition-colors hover:border-[#1d4ed8]/45"
+                        >
+                          <Avatar className="h-10 w-10 border border-[#e5e5e0]">
+                            <AvatarImage src={community.creator.avatar} alt={community.creator.name} />
+                            <AvatarFallback className="bg-[#f4f4f0] text-xs font-semibold text-[#111113]">
+                              {community.creator.name[0] || "C"}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <p className="truncate text-[14px] font-semibold text-[#111113]">
+                              {community.creator.name}
+                            </p>
+                            <p className="text-[12px] text-[#56565c]">Creator & Admin</p>
+                          </div>
+                        </Link>
+                      ) : (
+                        <div className="mt-4 flex items-center gap-3 rounded-xl border border-[#e5e5e0] bg-white p-3">
+                          <Avatar className="h-10 w-10 border border-[#e5e5e0]">
+                            <AvatarImage src={community.creator.avatar} alt={community.creator.name} />
+                            <AvatarFallback className="bg-[#f4f4f0] text-xs font-semibold text-[#111113]">
+                              {community.creator.name[0] || "C"}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <p className="truncate text-[14px] font-semibold text-[#111113]">
+                              {community.creator.name}
+                            </p>
+                            <p className="text-[12px] text-[#56565c]">Creator & Admin</p>
+                          </div>
                         </div>
-                      </Link>
+                      )}
 
                       <dl className="mt-5 space-y-2.5 border-t border-[#e5e5e0] pt-4 text-[13px]">
                         <div className="flex items-center justify-between gap-2">
@@ -1436,6 +1711,7 @@ export function CommunityHub({
                             {new Intl.DateTimeFormat("en-US", {
                               month: "short",
                               year: "numeric",
+                              timeZone: "UTC",
                             }).format(new Date(community.createdAt))}
                           </dd>
                         </div>

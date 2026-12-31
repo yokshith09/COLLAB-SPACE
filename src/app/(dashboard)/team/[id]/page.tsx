@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User, Project, TeamMember, Message, Note, Task } from "@/lib/models";
+import { sameObjectId } from "@/lib/auth-guards";
 import { TeamWorkspace } from "@/components/team/team-workspace";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ interface LeanTeamProject {
   domain: string;
   status: string;
   teamSizeMax: number;
-  ownerId: { _id: mongoose.Types.ObjectId };
+  ownerId?: mongoose.Types.ObjectId | null;
 }
 
 export default async function TeamPage({
@@ -37,7 +38,6 @@ export default async function TeamPage({
     User.findOne({ email: session.user.email }).select("name avatar").lean(),
     Project.findById(projectId)
       .select("title domain status teamSizeMax ownerId")
-      .populate("ownerId", "_id")
       .lean(),
     TeamMember.find({ projectId, removedAt: { $exists: false } })
       .populate("userId", "name avatar")
@@ -59,25 +59,28 @@ export default async function TeamPage({
   );
 
   const currentUserId = user._id.toString();
-  const isOwner = p.ownerId._id.toString() === currentUserId;
-  const isMember = activeMembers.some((t) => t.userId._id.toString() === currentUserId);
+  const ownerIdStr = p.ownerId?.toString() ?? "";
+  const isOwner = sameObjectId(p.ownerId, currentUserId);
+  const isMember = activeMembers.some((t) => sameObjectId(t.userId._id, currentUserId));
   if (!isMember) redirect(`/projects/${projectId}`);
 
   const [messages, notes, tasks] = await Promise.all([
     Message.find({ projectId })
       .select("content senderId createdAt")
       .populate("senderId", "name avatar")
-      .sort({ createdAt: "asc" })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(200)
       .lean(),
     Note.find({ projectId })
       .select("title content updatedAt createdBy")
       .populate("createdBy", "name")
       .sort({ updatedAt: -1 })
+      .limit(200)
       .lean(),
     Task.find({ projectId })
       .select("title description status assignedTo dueDate bountyAmount bountyStatus")
       .sort({ createdAt: -1 })
+      .limit(200)
       .lean(),
   ]);
 
@@ -87,7 +90,7 @@ export default async function TeamPage({
     domain: p.domain,
     status: p.status,
     teamSizeMax: p.teamSizeMax,
-    ownerId: p.ownerId._id.toString(),
+    ownerId: ownerIdStr,
     team: activeMembers.map((t) => ({
       id: t._id.toString(),
       userId: t.userId._id.toString(),
@@ -106,18 +109,19 @@ export default async function TeamPage({
         senderId: LeanUserRef | null;
       }>
     )
-      .filter((m) => Boolean(m.senderId))
-      .map((m) => ({
-        id: m._id.toString(),
-        content: m.content,
-        senderId: m.senderId!._id.toString(),
-        createdAt: m.createdAt.toISOString(),
-        sender: {
-          id: m.senderId!._id.toString(),
-          name: m.senderId!.name,
-          avatar: m.senderId!.avatar,
-        },
-      })),
+      .reverse()
+      .map((m) => {
+        const senderId = m.senderId?._id?.toString() ?? "";
+        return {
+          id: m._id.toString(),
+          content: m.content,
+          senderId,
+          createdAt: m.createdAt.toISOString(),
+          sender: m.senderId
+            ? { id: senderId, name: m.senderId.name, avatar: m.senderId.avatar }
+            : { id: "", name: "Deleted user" },
+        };
+      }),
     notes: (
       notes as unknown as Array<{
         _id: mongoose.Types.ObjectId;

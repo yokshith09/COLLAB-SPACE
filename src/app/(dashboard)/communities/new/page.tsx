@@ -3,19 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { auth } from "@/auth";
 import { CreateCommunityForm } from "@/components/community/create-community-form";
-
-const DOMAINS = [
-  "Web Dev",
-  "AI/ML",
-  "Mobile",
-  "Blockchain",
-  "DevOps",
-  "Data Science",
-  "Design",
-  "Open Source",
-  "IoT",
-  "SaaS",
-];
+import { COMMUNITY_DOMAINS } from "@/lib/models/Community";
 
 export default async function NewCommunityPage() {
   const session = await auth();
@@ -46,7 +34,7 @@ export default async function NewCommunityPage() {
         </div>
       </div>
 
-      <CreateCommunityForm domains={DOMAINS} />
+      <CreateCommunityForm domains={[...COMMUNITY_DOMAINS]} />
     </div>
   );
 }

@@ -88,6 +88,7 @@ export async function sendVerificationEmail(
         html,
         text,
       }),
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!response.ok) {

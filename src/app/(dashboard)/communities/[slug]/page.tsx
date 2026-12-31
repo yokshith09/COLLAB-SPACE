@@ -2,16 +2,19 @@ import mongoose from "mongoose";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
-import { safeTimingEqual } from "@/lib/auth-guards";
+import { safeTimingEqual, sameObjectId } from "@/lib/auth-guards";
+import { normalizeQueryParam } from "@/lib/validation";
 import {
   Community,
   CommunityEvent,
   CommunityMember,
   Project,
+  TeamMember,
   User,
   type CommunityEventFormat,
   type CommunityMemberRole,
 } from "@/lib/models";
+import type { IProjectHackathon, ProjectType } from "@/lib/models/Project";
 import {
   CommunityHub,
   type CommunityHubAnnouncement,
@@ -83,6 +86,8 @@ interface LeanBuildDoc {
   domain: string;
   status: string;
   requiredSkills?: string[];
+  projectType?: ProjectType;
+  hackathon?: IProjectHackathon;
   ownerId: LeanCreatorRef | null;
 }
 
@@ -97,7 +102,7 @@ export default async function CommunityDetailPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ invite?: string }>;
+  searchParams: Promise<{ invite?: string | string[] }>;
 }) {
   const { slug } = await params;
   const sp = await searchParams;
@@ -135,11 +140,11 @@ export default async function CommunityDetailPage({
         .lean()
     : null;
 
-  const isCreator = Boolean(viewerIdStr && creatorIdStr && viewerIdStr === creatorIdStr);
+  const isCreator = sameObjectId(viewerId, community.creatorId?._id);
   const viewerRole: CommunityMemberRole | null = viewerMembership?.role ?? null;
   const isMember = Boolean(viewerRole);
 
-  const incomingInvite = (sp.invite ?? "").trim();
+  const incomingInvite = normalizeQueryParam(sp.invite, 128);
   const storedInvite = (community.inviteCode ?? "").trim();
   const hasValidInvite = Boolean(
     community.isPrivate &&
@@ -163,6 +168,30 @@ export default async function CommunityDetailPage({
   let pinnedAnnouncement: CommunityHubAnnouncement | null = null;
 
   if (!isPrivatePreviewOnly) {
+    const viewerTeamProjectIds = viewerId
+      ? (
+          await TeamMember.find({ userId: viewerId, removedAt: { $exists: false } })
+            .select("projectId")
+            .lean()
+        ).map((m) => m.projectId)
+      : [];
+
+    const buildFilter: Record<string, unknown> = viewerId
+      ? {
+          communityId: community._id,
+          $or: [
+            { isPrivate: { $ne: true } },
+            { ownerId: viewerId },
+            ...(viewerTeamProjectIds.length > 0
+              ? [{ _id: { $in: viewerTeamProjectIds } }]
+              : []),
+          ],
+        }
+      : {
+          communityId: community._id,
+          isPrivate: { $ne: true },
+        };
+
     const [rawEvents, rawMembers, rawBuilds, rawOwnedProjects] = await Promise.all([
       CommunityEvent.find({ communityId: community._id })
         .populate("hostId", "name avatar")
@@ -172,11 +201,8 @@ export default async function CommunityDetailPage({
         .populate("userId", "name avatar bio skills")
         .sort({ createdAt: 1 })
         .lean(),
-      Project.find({
-        communityId: community._id,
-        ...(isMember ? {} : { isPrivate: { $ne: true } }),
-      })
-        .select("title description domain status requiredSkills ownerId")
+      Project.find(buildFilter)
+        .select("title description domain status requiredSkills projectType hackathon ownerId")
         .populate("ownerId", "name avatar")
         .sort({ createdAt: -1 })
         .lean(),
@@ -184,6 +210,7 @@ export default async function CommunityDetailPage({
         ? Project.find({
             ownerId: viewerId,
             communityId: { $ne: community._id },
+            ...(community.isPrivate ? {} : { isPrivate: { $ne: true } }),
           })
             .select("title domain status")
             .sort({ createdAt: -1 })
@@ -241,6 +268,14 @@ export default async function CommunityDetailPage({
       domain: b.domain,
       status: b.status,
       requiredSkills: b.requiredSkills ?? [],
+      projectType: b.projectType === "HACKATHON" ? "HACKATHON" : "PROJECT",
+      hackathon: b.hackathon
+        ? {
+            eventName: b.hackathon.eventName,
+            track: b.hackathon.track,
+            prizeOrGoal: b.hackathon.prizeOrGoal,
+          }
+        : undefined,
       owner: {
         id: b.ownerId?._id?.toString() ?? "",
         name: b.ownerId?.name ?? "Builder",
@@ -295,7 +330,7 @@ export default async function CommunityDetailPage({
         domain: community.domain,
         location: community.location || "Online",
         tags: community.tags ?? [],
-        rules: community.rules ?? [],
+        rules: isPrivatePreviewOnly ? [] : (community.rules ?? []),
         isPrivate: community.isPrivate,
         inviteCode: viewerRole === "ADMIN" ? community.inviteCode : undefined,
         pinnedAnnouncement,

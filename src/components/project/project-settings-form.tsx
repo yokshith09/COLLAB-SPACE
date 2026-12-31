@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, Ban, Loader2, PauseCircle, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,12 +28,15 @@ interface ProjectSettingsFormProps {
   };
   allSkills: string[];
   allDomains: string[];
+  maxTeamSize?: number;
 }
 
 const STATUS_BADGE: Record<string, string> = {
   OPEN: "bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]",
   FULL: "bg-[#fffbeb] text-[#b45309] border-[#fde68a]",
   ACTIVE: "bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]",
+  ON_HOLD: "bg-[#fffbeb] text-[#b45309] border-[#fde68a]",
+  SUSPENDED: "bg-[#fff1f2] text-[#be123c] border-[#fecdd3]",
   COMPLETED: "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]",
   CANCELLED: "bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]",
 };
@@ -44,6 +47,7 @@ export function ProjectSettingsForm({
   project,
   allSkills,
   allDomains,
+  maxTeamSize = 8,
 }: ProjectSettingsFormProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -51,6 +55,7 @@ export function ProjectSettingsForm({
   const [statusLoading, setStatusLoading] = useState(false);
   const [currentStatus, setCurrentStatus] = useState(project.status);
   const [selectedSkills, setSelectedSkills] = useState(project.requiredSkills);
+  const [clearWebhookSecret, setClearWebhookSecret] = useState(false);
   const origin = useSyncExternalStore(
     emptySubscribe,
     () => window.location.origin,
@@ -80,22 +85,22 @@ export function ProjectSettingsForm({
     router.refresh();
   }
 
-  async function handleArchive() {
-    if (!confirm("Archive this project? You can restore it at any time from here or the project page.")) {
-      return;
-    }
+  async function handleStatusChange(
+    nextStatus: "ON_HOLD" | "SUSPENDED" | "CANCELLED",
+    confirmMessage: string,
+    successTitle: string,
+    successDescription: string
+  ) {
+    if (!confirm(confirmMessage)) return;
     setStatusLoading(true);
-    const res = await updateProjectStatus(project.id, "CANCELLED");
+    const res = await updateProjectStatus(project.id, nextStatus);
     setStatusLoading(false);
     if (res.error) {
       toast({ title: "Error", description: res.error, variant: "destructive" });
       return;
     }
-    setCurrentStatus("CANCELLED");
-    toast({
-      title: "Project archived",
-      description: "You can restore it whenever you're ready.",
-    });
+    setCurrentStatus(nextStatus);
+    toast({ title: successTitle, description: successDescription });
     router.refresh();
   }
 
@@ -116,48 +121,74 @@ export function ProjectSettingsForm({
       isPrivate: form.get("isPrivate") === "on",
     };
 
-    if (webhookInput) {
+    if (clearWebhookSecret) {
+      payload.githubWebhookSecret = null;
+    } else if (webhookInput) {
       payload.githubWebhookSecret = webhookInput;
     }
 
-    const res = await fetch(`/api/projects/${project.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
-    setLoading(false);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast({
+          title: "Error",
+          description: data?.error || "Failed to update project",
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (!res.ok) {
-      const errorData = await res.json();
-      toast({ title: "Error", description: errorData.error, variant: "destructive" });
-      return;
+      toast({ title: "Project updated" });
+      router.push(`/projects/${project.id}`);
+      router.refresh();
+    } catch {
+      toast({
+        title: "Error",
+        description: "Network error while updating project",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
-
-    toast({ title: "Project updated" });
-    router.push(`/projects/${project.id}`);
-    router.refresh();
   }
 
   async function handleDelete() {
     if (!confirm("Are you sure you want to delete this project? This cannot be undone.")) return;
 
     setLoading(true);
-    const res = await fetch(`/api/projects/${project.id}`, {
-      method: "DELETE",
-    });
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "DELETE",
+      });
 
-    setLoading(false);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast({
+          title: "Error",
+          description: data?.error || "Failed to delete project",
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (!res.ok) {
-      const errorData = await res.json();
-      toast({ title: "Error", description: errorData.error, variant: "destructive" });
-      return;
+      toast({ title: "Project deleted" });
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      toast({
+        title: "Error",
+        description: "Network error while deleting project",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
-
-    toast({ title: "Project deleted" });
-    router.push("/dashboard");
-    router.refresh();
   }
 
   return (
@@ -168,8 +199,12 @@ export function ProjectSettingsForm({
             <h2 className="text-[16px] font-semibold text-[#111113]">Project Status</h2>
             <p className="text-[13px] text-[#56565c]">
               {currentStatus === "CANCELLED"
-                ? "This project is archived or expired. Restore it to reopen recruiting and reset the 30-day activity window."
-                : "Projects with no updates or team messages for 30 days are archived automatically and can be restored anytime."}
+                ? "This project is archived or expired. Reactivate it to reopen recruiting and reset the 30-day activity window."
+                : currentStatus === "ON_HOLD"
+                  ? "This project is paused on hold. Reactivate it whenever your team is ready to resume recruiting."
+                  : currentStatus === "SUSPENDED"
+                    ? "This project is currently suspended. Reactivate it to return it to active listings."
+                    : "Pause, suspend, archive, or reactivate your project. Projects with no activity for 30 days are archived automatically and can be restored anytime."}
             </p>
           </div>
           <span
@@ -177,12 +212,14 @@ export function ProjectSettingsForm({
               STATUS_BADGE[currentStatus] || "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]"
             }`}
           >
-            {currentStatus}
+            {currentStatus.replace("_", " ")}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          {currentStatus === "CANCELLED" ? (
+          {(currentStatus === "CANCELLED" ||
+            currentStatus === "ON_HOLD" ||
+            currentStatus === "SUSPENDED") && (
             <Button
               type="button"
               onClick={handleRestore}
@@ -194,25 +231,84 @@ export function ProjectSettingsForm({
               ) : (
                 <RotateCcw className="h-4 w-4" />
               )}
-              Restore &amp; reopen project
+              Reactivate project
             </Button>
-          ) : (
-            currentStatus !== "COMPLETED" && (
+          )}
+
+          {currentStatus !== "ON_HOLD" &&
+            currentStatus !== "COMPLETED" &&
+            currentStatus !== "CANCELLED" && (
               <Button
                 type="button"
                 variant="outline"
-                onClick={handleArchive}
+                onClick={() =>
+                  handleStatusChange(
+                    "ON_HOLD",
+                    "Put this project on hold? Recruiting will pause until you reactivate it.",
+                    "Project put on hold",
+                    "You can reactivate it anytime."
+                  )
+                }
                 disabled={statusLoading}
-                className="gap-1.5 rounded-full"
+                className="gap-1.5 rounded-full border-[#fde68a] bg-[#fffbeb] text-[#92400e] hover:border-[#f59e0b] hover:bg-[#fef3c7]"
               >
                 {statusLoading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Archive className="h-4 w-4" />
+                  <PauseCircle className="h-4 w-4" />
                 )}
-                Archive project
+                Put on hold
               </Button>
-            )
+            )}
+
+          {currentStatus !== "SUSPENDED" &&
+            currentStatus !== "COMPLETED" &&
+            currentStatus !== "CANCELLED" && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  handleStatusChange(
+                    "SUSPENDED",
+                    "Suspend this project? It will be flagged as suspended until reactivated.",
+                    "Project suspended",
+                    "You can reactivate it whenever you're ready."
+                  )
+                }
+                disabled={statusLoading}
+                className="gap-1.5 rounded-full border-[#fecdd3] bg-[#fff1f2] text-[#be123c] hover:border-[#fb7185] hover:bg-[#ffe4e6]"
+              >
+                {statusLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Ban className="h-4 w-4" />
+                )}
+                Suspend
+              </Button>
+            )}
+
+          {currentStatus !== "CANCELLED" && currentStatus !== "COMPLETED" && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                handleStatusChange(
+                  "CANCELLED",
+                  "Archive this project? You can reactivate it at any time from here or the project page.",
+                  "Project archived",
+                  "You can reactivate it whenever you're ready."
+                )
+              }
+              disabled={statusLoading}
+              className="gap-1.5 rounded-full"
+            >
+              {statusLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Archive className="h-4 w-4" />
+              )}
+              Archive
+            </Button>
           )}
         </div>
       </div>
@@ -238,8 +334,8 @@ export function ProjectSettingsForm({
             name="description"
             defaultValue={project.description}
             required
-            rows={3}
-            maxLength={1000}
+            rows={5}
+            maxLength={5000}
           />
         </div>
 
@@ -250,8 +346,8 @@ export function ProjectSettingsForm({
             name="problemStatement"
             defaultValue={project.problemStatement}
             required
-            rows={3}
-            maxLength={500}
+            rows={4}
+            maxLength={2500}
           />
         </div>
       </div>
@@ -277,13 +373,13 @@ export function ProjectSettingsForm({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="teamSizeMax">Team Size (2–8)</Label>
+            <Label htmlFor="teamSizeMax">Team Size (2–{maxTeamSize})</Label>
             <Input
               id="teamSizeMax"
               name="teamSizeMax"
               type="number"
               min={2}
-              max={8}
+              max={maxTeamSize}
               defaultValue={project.teamSizeMax}
             />
           </div>
@@ -359,12 +455,26 @@ export function ProjectSettingsForm({
             id="githubWebhookSecret"
             name="githubWebhookSecret"
             type="password"
+            disabled={clearWebhookSecret}
             placeholder={
-              project.hasWebhookSecret
-                ? "Secret configured — leave blank to keep current"
-                : "Secret used for GitHub webhooks (Optional)"
+              clearWebhookSecret
+                ? "Secret will be removed when you save"
+                : project.hasWebhookSecret
+                  ? "Secret configured — leave blank to keep current"
+                  : "Secret used for GitHub webhooks (16+ chars, optional)"
             }
           />
+          {project.hasWebhookSecret && (
+            <label className="flex items-center gap-2 text-xs text-[#56565c] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={clearWebhookSecret}
+                onChange={(e) => setClearWebhookSecret(e.target.checked)}
+                className="rounded border-input"
+              />
+              Remove configured webhook secret on save
+            </label>
+          )}
           <p className="text-xs text-[#64748b]">
             Paste this webhook URL in your GitHub repo settings:{" "}
             <code className="select-all rounded bg-[#f4f4f0] px-1 py-0.5 font-mono text-[#1d4ed8]">

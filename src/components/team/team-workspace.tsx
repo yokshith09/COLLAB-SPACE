@@ -28,7 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, daysLeft, timeAgo } from "@/lib/utils";
 
 interface WorkspaceMember {
   id: string;
@@ -123,6 +123,7 @@ export function TeamWorkspace({
   const chatEndRef = useRef<HTMLDivElement>(null);
   const shouldScrollRef = useRef(true);
   const prevCountRef = useRef(project.messages.length);
+  const pollGenerationRef = useRef(0);
 
   const memberNameMap = useMemo(
     () => new Map(project.team.map((m) => [m.userId, m.user.name])),
@@ -134,17 +135,33 @@ export function TeamWorkspace({
     if (activeTab !== "chat") return;
 
     let controller: AbortController | null = null;
+    let stopped = false;
+
     const poll = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (stopped || document.visibilityState !== "visible") return;
       controller?.abort();
       controller = new AbortController();
+      const pollGen = pollGenerationRef.current;
       try {
         const res = await fetch(`/api/teams/messages?projectId=${project.id}`, {
           signal: controller.signal,
         });
+        if (res.status === 401 || res.status === 403) {
+          stopped = true;
+          clearInterval(interval);
+          toast({
+            title: res.status === 401 ? "Session expired" : "Access revoked",
+            description:
+              res.status === 401
+                ? "Please sign in again to sync messages."
+                : "You no longer have access to this team chat.",
+            variant: "destructive",
+          });
+          return;
+        }
         if (!res.ok) return;
-        const data = (await res.json()) as WorkspaceMessage[];
-        if (!Array.isArray(data)) return;
+        const data = (await res.json().catch(() => null)) as WorkspaceMessage[] | null;
+        if (!Array.isArray(data) || pollGen !== pollGenerationRef.current) return;
         setMessages((prev) => {
           if (
             prev.length === data.length &&
@@ -161,10 +178,11 @@ export function TeamWorkspace({
 
     const interval = setInterval(poll, 5000);
     return () => {
+      stopped = true;
       clearInterval(interval);
       controller?.abort();
     };
-  }, [activeTab, project.id]);
+  }, [activeTab, project.id, toast]);
 
   // Only auto-scroll when a new message arrives AND user is near bottom (or sent it)
   useEffect(() => {
@@ -191,15 +209,25 @@ export function TeamWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId: project.id, content }),
       });
-      if (res.ok) {
-        const msg = (await res.json()) as WorkspaceMessage;
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && typeof data === "object" && "id" in data) {
+        pollGenerationRef.current += 1;
         shouldScrollRef.current = true;
-        setMessages((prev) => [...prev, msg]);
+        setMessages((prev) => [...prev, data as WorkspaceMessage]);
         setNewMessage("");
       } else {
-        const data = (await res.json()) as { error?: string };
-        toast({ title: "Failed to send", description: data.error, variant: "destructive" });
+        const errorMsg =
+          data && typeof data === "object" && "error" in data && typeof data.error === "string"
+            ? data.error
+            : "Please try again.";
+        toast({ title: "Failed to send", description: errorMsg, variant: "destructive" });
       }
+    } catch {
+      toast({
+        title: "Failed to send",
+        description: "Network error. Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setSendingMsg(false);
     }
@@ -218,16 +246,26 @@ export function TeamWorkspace({
           content: noteContent.trim(),
         }),
       });
-      if (res.ok) {
-        const note = (await res.json()) as WorkspaceNote;
-        setNotes((prev) => [note, ...prev]);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && typeof data === "object" && "id" in data) {
+        setNotes((prev) => [data as WorkspaceNote, ...prev]);
         setNoteOpen(false);
         setNoteTitle("");
         setNoteContent("");
         toast({ title: "Note saved" });
       } else {
-        toast({ title: "Could not save note", variant: "destructive" });
+        const errorMsg =
+          data && typeof data === "object" && "error" in data && typeof data.error === "string"
+            ? data.error
+            : "Please try again.";
+        toast({ title: "Could not save note", description: errorMsg, variant: "destructive" });
       }
+    } catch {
+      toast({
+        title: "Could not save note",
+        description: "Network error. Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setSavingNote(false);
     }
@@ -249,9 +287,9 @@ export function TeamWorkspace({
           bountyAmount: taskBounty || null,
         }),
       });
-      if (res.ok) {
-        const task = (await res.json()) as WorkspaceTask;
-        setTasks((prev) => [task, ...prev]);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && typeof data === "object" && "id" in data) {
+        setTasks((prev) => [data as WorkspaceTask, ...prev]);
         setTaskOpen(false);
         setTaskTitle("");
         setTaskDesc("");
@@ -260,8 +298,18 @@ export function TeamWorkspace({
         setTaskBounty("");
         toast({ title: "Task created" });
       } else {
-        toast({ title: "Could not create task", variant: "destructive" });
+        const errorMsg =
+          data && typeof data === "object" && "error" in data && typeof data.error === "string"
+            ? data.error
+            : "Please try again.";
+        toast({ title: "Could not create task", description: errorMsg, variant: "destructive" });
       }
+    } catch {
+      toast({
+        title: "Could not create task",
+        description: "Network error. Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setSavingTask(false);
     }
@@ -278,8 +326,13 @@ export function TeamWorkspace({
         body: JSON.stringify({ status }),
       });
       if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        const errorMsg =
+          data && typeof data === "object" && "error" in data && typeof data.error === "string"
+            ? data.error
+            : undefined;
         setTasks(previous);
-        toast({ title: "Failed to update task", variant: "destructive" });
+        toast({ title: "Failed to update task", description: errorMsg, variant: "destructive" });
       }
     } catch {
       setTasks(previous);
@@ -289,15 +342,26 @@ export function TeamWorkspace({
     }
   }
 
-  function copyTaskId(taskId: string) {
+  async function copyTaskId(taskId: string) {
     if (typeof window === "undefined") return;
-    navigator.clipboard.writeText(taskId);
-    setCopiedTaskId(taskId);
-    toast({
-      title: "Task ID copied",
-      description: `Use "Fixes #${taskId}" in your GitHub PR.`,
-    });
-    setTimeout(() => setCopiedTaskId(null), 1600);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
+      await navigator.clipboard.writeText(taskId);
+      setCopiedTaskId(taskId);
+      toast({
+        title: "Task ID copied",
+        description: `Use "Fixes #${taskId}" in your GitHub PR.`,
+      });
+      setTimeout(() => setCopiedTaskId(null), 1600);
+    } catch {
+      toast({
+        title: "Copy failed",
+        description: taskId,
+        variant: "destructive",
+      });
+    }
   }
 
   const tabs: Array<{ id: WorkspaceTab; label: string; count: number; icon: typeof MessageSquare }> = [
@@ -364,7 +428,7 @@ export function TeamWorkspace({
 
       {/* Segmented Workspace Tab Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center rounded-full bg-[#f4f4f0] p-1">
+        <div className="flex max-w-full flex-nowrap items-center overflow-x-auto rounded-full bg-[#f4f4f0] p-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -374,7 +438,7 @@ export function TeamWorkspace({
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
-                  "relative inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-colors",
+                  "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-medium transition-colors sm:gap-2 sm:px-4",
                   active ? "text-[#111113]" : "text-[#56565c] hover:text-[#111113]"
                 )}
               >
@@ -485,7 +549,9 @@ export function TeamWorkspace({
                     placeholder="Bounty ($) optional"
                     value={taskBounty}
                     onChange={(e) => setTaskBounty(e.target.value)}
-                    min={0}
+                    min={0.01}
+                    max={1000000}
+                    step="any"
                   />
                 </div>
                 <Button
@@ -535,7 +601,7 @@ export function TeamWorkspace({
                     )}
                     <div
                       className={cn(
-                        "max-w-[76%] space-y-1",
+                        "max-w-[85%] space-y-1 sm:max-w-[76%]",
                         isOwn && "flex flex-col items-end"
                       )}
                     >
@@ -546,7 +612,7 @@ export function TeamWorkspace({
                       )}
                       <div
                         className={cn(
-                          "rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed",
+                          "break-words rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed sm:px-4",
                           isOwn
                             ? "bg-[#111113] text-white"
                             : "bg-[#f4f4f0] text-[#111113]"
@@ -583,7 +649,7 @@ export function TeamWorkspace({
               type="submit"
               size="sm"
               disabled={!newMessage.trim() || sendingMsg}
-              className="h-10 gap-1.5 rounded-full bg-[#1d4ed8] px-5 text-white hover:bg-[#1e40af]"
+              className="h-10 shrink-0 gap-1.5 rounded-full bg-[#1d4ed8] px-3.5 text-white hover:bg-[#1e40af] sm:px-5"
             >
               {sendingMsg ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               Send
@@ -656,7 +722,8 @@ export function TeamWorkspace({
                 onDrop={(e) => {
                   e.preventDefault();
                   const taskId = e.dataTransfer.getData("text/plain");
-                  if (taskId && tasks.find((t) => t.id === taskId)?.status !== col.key) {
+                  const dragged = tasks.find((t) => t.id === taskId);
+                  if (dragged && dragged.status !== col.key) {
                     updateTaskStatus(taskId, col.key);
                   }
                   setDraggingTaskId(null);
@@ -725,12 +792,17 @@ export function TeamWorkspace({
                               ? memberNameMap.get(t.assignedTo) || "Member"
                               : "Unassigned"}
                           </span>
-                          {t.dueDate && <span>Due {timeAgo(t.dueDate)}</span>}
+                          {t.dueDate && <span>Due: {daysLeft(t.dueDate)}</span>}
                         </div>
 
                         {t.bountyAmount ? (
                           <span className="inline-flex rounded-full border border-[#a7f3d0] bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
-                            ${t.bountyAmount} {t.bountyStatus === "CLAIMED" ? "· Claimed" : "bounty"}
+                            ${t.bountyAmount}{" "}
+                            {t.bountyStatus === "PAID"
+                              ? "· Paid"
+                              : t.bountyStatus === "CLAIMED"
+                                ? "· Claimed"
+                                : "bounty"}
                           </span>
                         ) : null}
 

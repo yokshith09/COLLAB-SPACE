@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { X, Loader2 } from "lucide-react";
 import { FileUpload } from "@/components/shared/file-upload";
+import { isSafeMediaOrHttpUrl } from "@/lib/validation";
 
 interface ProfileEditFormProps {
   user: {
@@ -81,29 +82,44 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
     e.preventDefault();
     setLoading(true);
 
-    const res = await fetch("/api/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...formData,
-        avatar: avatarPreview === user.avatar ? undefined : avatarPreview,
-        resumeUrl: resumePreview === user.resumeUrl ? undefined : resumePreview,
-        skills: selectedSkills,
-        domains: selectedDomains,
-      }),
-    });
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...formData,
+          avatar: avatarPreview === user.avatar ? undefined : avatarPreview,
+          resumeUrl: resumePreview === user.resumeUrl ? undefined : resumePreview,
+          skills: selectedSkills,
+          domains: selectedDomains,
+        }),
+      });
 
-    setLoading(false);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast({
+          title: "Error",
+          description:
+            data && typeof data.error === "string"
+              ? data.error
+              : "Failed to update profile.",
+          variant: "destructive",
+        });
+        return;
+      }
 
-    if (!res.ok) {
-      const data = await res.json();
-      toast({ title: "Error", description: data.error, variant: "destructive" });
-      return;
+      toast({ title: "Profile updated" });
+      router.push(`/profile/${user.id}`);
+      router.refresh();
+    } catch {
+      toast({
+        title: "Error",
+        description: "Network error while updating profile.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
-
-    toast({ title: "Profile updated" });
-    router.push(`/profile/${user.id}`);
-    router.refresh();
   }
 
   return (
@@ -117,8 +133,9 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
           <div className="absolute bottom-0 right-0 bg-primary text-primary-foreground p-2 rounded-full cursor-pointer hover:bg-primary/90 transition-colors">
             <FileUpload
               projectId="temp"
+              uploadType="avatar"
               onUploadComplete={handleAvatarUpload}
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp"
               maxSize={2 * 1024 * 1024}
               buttonText=""
             />
@@ -135,7 +152,7 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
         </div>
         <div>
           <h3 className="font-medium">Profile Picture</h3>
-          <p className="text-sm text-muted-foreground">JPG, PNG up to 2MB</p>
+          <p className="text-sm text-muted-foreground">PNG, JPEG, or WebP up to 2MB</p>
         </div>
       </div>
 
@@ -164,7 +181,7 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="githubUrl">GitHub URL</Label>
           <Input
@@ -189,12 +206,14 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
 
       <div className="space-y-2">
         <Label>Resume</Label>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           {resumePreview ? (
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" asChild>
-                <a href={resumePreview} target="_blank" rel="noopener noreferrer">View Current Resume</a>
-              </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isSafeMediaOrHttpUrl(resumePreview, "resume") && (
+                <Button type="button" variant="outline" asChild>
+                  <a href={resumePreview} target="_blank" rel="noopener noreferrer">View Current Resume</a>
+                </Button>
+              )}
               <Button type="button" variant="destructive" size="icon" onClick={removeResume}>
                 <X className="h-4 w-4" />
               </Button>
@@ -203,15 +222,16 @@ export function ProfileEditForm({ user, allSkills, allDomains }: ProfileEditForm
             <div className="w-full max-w-sm">
               <FileUpload
                 projectId="temp"
+                uploadType="resume"
                 onUploadComplete={handleResumeUpload}
-                accept=".pdf,.doc,.docx,image/*"
+                accept=".pdf,image/png,image/jpeg,image/webp"
                 maxSize={2 * 1024 * 1024}
                 buttonText="Upload Resume"
               />
             </div>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">PDF, DOC, or Image up to 2MB</p>
+        <p className="text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP up to 2MB</p>
       </div>
 
       <div className="space-y-2">

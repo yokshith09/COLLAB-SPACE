@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import mongoose from "mongoose";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
-import { User, Project, TeamMember, Application, Message } from "@/lib/models";
+import { User, Project, TeamMember, Application, Message, CommunityMember } from "@/lib/models";
 import type { ProjectResourceKind } from "@/lib/models/Project";
 import { stripMarkdown, truncateText } from "@/lib/share";
 import { notFound } from "next/navigation";
@@ -197,6 +197,9 @@ export default async function ProjectDetailPage({
   if (!rawProject) notFound();
 
   const p = rawProject as unknown as LeanProject;
+  if (!p.ownerId || !p.ownerId._id) {
+    notFound();
+  }
   const currentUserId = dbUser ? dbUser._id.toString() : null;
   const isOwner = Boolean(currentUserId && currentUserId === p.ownerId._id.toString());
 
@@ -240,6 +243,22 @@ export default async function ProjectDetailPage({
   // Enforce private project visibility strictly
   if (p.isPrivate && !isOwner && !isMember && !hasPendingInvite) {
     notFound();
+  }
+
+  let isPrivateCommunityMember = false;
+  if (
+    p.communityId &&
+    typeof p.communityId === "object" &&
+    "_id" in p.communityId &&
+    p.communityId.isPrivate &&
+    currentUserId
+  ) {
+    isPrivateCommunityMember = Boolean(
+      await CommunityMember.exists({
+        communityId: p.communityId._id,
+        userId: currentUserId,
+      })
+    );
   }
 
   // Fetch related public open projects in the same domain (for visitors/applicants)
@@ -339,7 +358,7 @@ export default async function ProjectDetailPage({
           senderId:
             typeof m.senderId === "object" && m.senderId !== null && "_id" in m.senderId && m.senderId._id
               ? m.senderId._id.toString()
-              : m.senderId.toString(),
+              : m.senderId?.toString() ?? "",
           senderName:
             typeof m.senderId === "object" && m.senderId !== null && "name" in m.senderId
               ? m.senderId.name
@@ -392,7 +411,7 @@ export default async function ProjectDetailPage({
           messages: (a.messages || []).map((m) => ({
             content: m.content,
             createdAt: m.createdAt,
-            senderId: m.senderId.toString(),
+            senderId: m.senderId?.toString() ?? "",
           })),
         };
       })()
@@ -415,7 +434,7 @@ export default async function ProjectDetailPage({
     typeof p.communityId === "object" &&
     "_id" in p.communityId &&
     p.communityId.slug &&
-    (!p.communityId.isPrivate || isOwner || isMember)
+    (!p.communityId.isPrivate || isPrivateCommunityMember)
       ? {
           id: p.communityId._id.toString(),
           name: p.communityId.name,

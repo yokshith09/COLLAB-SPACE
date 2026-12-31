@@ -7,6 +7,7 @@ import { ProjectCard } from "@/components/project/project-card";
 import { SearchFilters } from "@/components/project/search-filters";
 import { DOMAIN_META_MAP, DOMAIN_NAMES, PROJECT_DOMAINS } from "@/components/project/domain-meta";
 import { escapeRegex } from "@/lib/utils";
+import { normalizeQueryParam } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
@@ -40,22 +41,22 @@ export default async function DiscoverPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    domain?: string;
-    status?: string;
-    search?: string;
-    sort?: string;
-    type?: string;
+    domain?: string | string[];
+    status?: string | string[];
+    search?: string | string[];
+    sort?: string | string[];
+    type?: string | string[];
   }>;
 }) {
   const sp = await searchParams;
-  const search = (sp.search || "").trim().slice(0, 80);
-  const domain = sp.domain && DOMAIN_NAMES.includes(sp.domain) ? sp.domain : "";
-  const status =
-    sp.status && ALLOWED_STATUSES.has(sp.status.toUpperCase())
-      ? sp.status.toUpperCase()
-      : "";
-  const type = sp.type?.toUpperCase() === "HACKATHON" ? "HACKATHON" : "";
-  const sort = sp.sort === "closing" || sp.sort === "seats" ? sp.sort : "newest";
+  const search = normalizeQueryParam(sp.search, 80);
+  const rawDomain = normalizeQueryParam(sp.domain, 60);
+  const domain = rawDomain && DOMAIN_NAMES.includes(rawDomain) ? rawDomain : "";
+  const rawStatus = normalizeQueryParam(sp.status, 30).toUpperCase();
+  const status = rawStatus && ALLOWED_STATUSES.has(rawStatus) ? rawStatus : "";
+  const type = normalizeQueryParam(sp.type, 30).toUpperCase() === "HACKATHON" ? "HACKATHON" : "";
+  const rawSort = normalizeQueryParam(sp.sort, 20);
+  const sort = rawSort === "closing" || rawSort === "seats" ? rawSort : "newest";
 
   await connectDB();
 
@@ -137,14 +138,16 @@ export default async function DiscoverPage({
             prizeOrGoal: p.hackathon.prizeOrGoal,
           }
         : null,
-      createdAt: p.createdAt.toISOString(),
+      createdAt: p.createdAt ? p.createdAt.toISOString() : new Date(0).toISOString(),
       lastMessageAt: lastMessageAt ? lastMessageAt.toISOString() : null,
       owner: {
         name: p.ownerId?.name ?? "Project lead",
         avatar: p.ownerId?.avatar,
         lastLoginAt: p.ownerId?.lastLoginAt
           ? p.ownerId.lastLoginAt.toISOString()
-          : p.createdAt.toISOString(),
+          : p.createdAt
+            ? p.createdAt.toISOString()
+            : new Date(0).toISOString(),
       },
     };
   });

@@ -17,35 +17,68 @@ export async function GET(req: Request) {
     const expiredApps = await Application.find({
       status: "PENDING",
       expiresAt: { $lte: now },
-    }).select("_id userId projectId");
+    })
+      .select("_id userId projectId type")
+      .lean();
 
     if (expiredApps.length === 0) {
       return NextResponse.json({ expired: 0, notified: 0 });
     }
 
     const result = await Application.updateMany(
-      { _id: { $in: expiredApps.map(a => a._id) } },
+      {
+        _id: { $in: expiredApps.map((a) => a._id) },
+        status: "PENDING",
+        expiresAt: { $lte: now },
+      },
       { $set: { status: "EXPIRED" } }
     );
 
-    let notified = 0;
-    for (const app of expiredApps) {
-      const project = await Project.findById(app.projectId).select("title");
-      if (project) {
-        await Notification.create({
-          userId: app.userId,
-          type: "application_expired",
-          message: `Your application to "${project.title}" expired (no response in 14 days)`,
-          link: `/projects/${app.projectId}`,
-        });
-        notified++;
-      }
+    if (result.modifiedCount === 0) {
+      return NextResponse.json({ expired: 0, notified: 0 });
     }
 
-    return NextResponse.json({ expired: result.modifiedCount, notified });
+    const projectIds = Array.from(
+      new Set(expiredApps.map((a) => a.projectId.toString()))
+    );
+    const projects = await Project.find({ _id: { $in: projectIds } })
+      .select("_id title")
+      .lean();
+    const projectTitleMap = new Map(
+      projects.map((p) => [p._id.toString(), p.title])
+    );
+
+    const notifications = expiredApps
+      .map((app) => {
+        const title = projectTitleMap.get(app.projectId.toString());
+        if (!title) return null;
+        const isInvitation = app.type === "INVITATION";
+        return {
+          userId: app.userId,
+          type: isInvitation ? "invitation_expired" : "application_expired",
+          message: isInvitation
+            ? `Your invitation to "${title}" expired (no response in 14 days)`
+            : `Your application to "${title}" expired (no response in 14 days)`,
+          link: `/projects/${app.projectId}`,
+        };
+      })
+      .filter((n): n is NonNullable<typeof n> => n !== null);
+
+    if (notifications.length > 0) {
+      await Notification.insertMany(notifications, { ordered: false });
+    }
+
+    return NextResponse.json({
+      expired: result.modifiedCount,
+      notified: notifications.length,
+    });
   } catch (error) {
+    console.error(
+      "expire-apps cron failed:",
+      error instanceof Error ? error.name : "UnknownError"
+    );
     return NextResponse.json(
-      { error: "Failed to expire applications", detail: (error as Error).message },
+      { error: "Failed to expire applications" },
       { status: 500 }
     );
   }

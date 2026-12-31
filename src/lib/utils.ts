@@ -10,18 +10,21 @@ export function escapeRegex(value: string) {
 }
 
 export function formatDate(date: Date | string) {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return "";
   return new Intl.DateTimeFormat("en-US", {
     month: "short", day: "numeric", year: "numeric",
-  }).format(new Date(date));
+  }).format(parsed);
 }
 
 export function timeAgo(date: Date | string) {
   const now = new Date();
   const past = new Date(date);
+  if (Number.isNaN(past.getTime())) return "";
   const diffMs = now.getTime() - past.getTime();
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
 
-  if (diffDays === 0) return "Today";
+  if (diffDays <= 0) return "Today";
   if (diffDays === 1) return "Yesterday";
   if (diffDays < 7) return `${diffDays}d ago`;
   if (diffDays < 30) return `${Math.floor(diffDays / 7)}w ago`;
@@ -31,6 +34,7 @@ export function timeAgo(date: Date | string) {
 export function daysLeft(date: Date | string) {
   const now = new Date();
   const target = new Date(date);
+  if (Number.isNaN(target.getTime())) return "";
   const diffDays = Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
   if (diffDays < 0) return "Expired";
   if (diffDays === 0) return "Today";

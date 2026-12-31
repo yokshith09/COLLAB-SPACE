@@ -12,8 +12,8 @@ export interface INote extends Document {
 
 const NoteSchema = new Schema<INote>(
   {
-    title: { type: String, required: true },
-    content: { type: String, required: true },
+    title: { type: String, required: true, trim: true, maxlength: 120 },
+    content: { type: String, required: true, trim: true, maxlength: 20000 },
     projectId: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
   },

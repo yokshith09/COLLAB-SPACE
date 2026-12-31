@@ -3,7 +3,6 @@
 import { Button } from "@/components/ui/button";
 
 export default function DashboardError({
-  error,
   reset,
 }: {
   error: Error & { digest?: string };
@@ -15,7 +14,7 @@ export default function DashboardError({
         <div className="text-4xl opacity-30">⚠</div>
         <h1 className="text-xl font-bold">Something went wrong</h1>
         <p className="text-muted-foreground text-sm">
-          {error.message || "An unexpected error occurred. Please try again."}
+          An unexpected error occurred. Please try again.
         </p>
         <div className="flex gap-2 justify-center">
           <Button onClick={reset}>Try again</Button>

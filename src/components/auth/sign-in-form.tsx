@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { authenticate, resendVerificationEmail } from "@/actions/auth";
+import { sanitizeCallbackPath } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,14 +21,7 @@ function getSafeCallbackUrl() {
   const callbackUrl = new URLSearchParams(window.location.search).get(
     "callbackUrl"
   );
-  if (
-    !callbackUrl ||
-    !callbackUrl.startsWith("/") ||
-    callbackUrl.startsWith("//")
-  ) {
-    return "/dashboard";
-  }
-  return callbackUrl;
+  return sanitizeCallbackPath(callbackUrl, "/dashboard");
 }
 
 export function SignInForm() {

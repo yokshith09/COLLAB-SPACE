@@ -56,11 +56,16 @@ export async function getRecommendedProjects(userId: string) {
   const userSkills = new Set((user.skills || []).map((s: string) => s.toLowerCase()));
   const userDomains = new Set((user.domains || []).map((d: string) => d.toLowerCase()));
 
-  // Find all OPEN projects that the user doesn't own
+  // Find all public OPEN projects that the user doesn't own
   const openProjects = (await Project.find({
     status: "OPEN",
     ownerId: { $ne: user._id },
-  }).lean()) as unknown as MatchProjectDoc[];
+    isPrivate: { $ne: true },
+  })
+    .select(
+      "title description problemStatement domain status teamSizeMax requiredSkills ownerId projectType hackathon"
+    )
+    .lean()) as unknown as MatchProjectDoc[];
 
   const scoredProjects = openProjects.map((project) => {
     let score = 0;
@@ -140,12 +145,18 @@ export async function getPotentialCoFounders(projectId: string) {
   const projectSkills = new Set((project.requiredSkills || []).map((s: string) => s.toLowerCase()));
   const projectDomain = project.domain?.toLowerCase();
 
-  // Find other OPEN projects not owned by this user
+  // Find other public OPEN projects not owned by this user
   const otherProjects = (await Project.find({
     _id: { $ne: project._id },
     ownerId: { $ne: project.ownerId },
-    status: "OPEN"
-  }).populate("ownerId", "name avatar bio githubUrl").lean()) as unknown as PopulatedCoFounderProject[];
+    status: "OPEN",
+    isPrivate: { $ne: true },
+  })
+    .select(
+      "title description problemStatement domain status teamSizeMax requiredSkills ownerId projectType hackathon"
+    )
+    .populate("ownerId", "name avatar bio githubUrl")
+    .lean()) as unknown as PopulatedCoFounderProject[];
 
   const scoredMatches = otherProjects
     .filter((other): other is PopulatedCoFounderProject & { ownerId: PopulatedOwnerRef } => Boolean(other.ownerId?._id))

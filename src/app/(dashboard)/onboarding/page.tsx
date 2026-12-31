@@ -9,14 +9,8 @@ export default async function OnboardingPage() {
   if (!session?.user?.email) redirect("/sign-in");
 
   await connectDB();
-  let user = await User.findOne({ email: session.user.email });
-  if (!user) {
-    user = await User.create({
-      name: session.user.name || "Anonymous",
-      email: session.user.email,
-      avatar: session.user.image || undefined,
-    });
-  }
+  const user = await User.findOne({ email: session.user.email });
+  if (!user) redirect("/sign-in");
 
   const hasProfile = user.name && user.skills.length > 0 && user.domains.length > 0;
   if (hasProfile) redirect("/dashboard");

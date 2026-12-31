@@ -14,6 +14,9 @@ export const authConfig: NextAuthConfig = {
       if (user) {
         token.id = user.id;
       }
+      if ("picture" in token) {
+        delete token.picture;
+      }
       return token;
     },
     async session({ session, token }) {

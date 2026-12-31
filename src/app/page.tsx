@@ -83,7 +83,7 @@ export default async function HomePage() {
         <div className="mx-auto max-w-[1380px] space-y-10">
           <AnimateIn direction="up">
             <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-              <h2 className="max-w-[16ch] font-display text-[clamp(2.4rem,4.8vw,4.25rem)] font-normal leading-[0.98] tracking-[-0.025em] text-[#111113]">
+              <h2 className="max-w-[16ch] font-display text-[clamp(2rem,4.8vw,4.25rem)] font-normal leading-[0.98] tracking-[-0.025em] text-[#111113]">
                 This is the room you work in.
               </h2>
               <p className="max-w-[44ch] text-[16px] leading-[1.55] text-[#56565c] sm:text-[18px]">
@@ -102,7 +102,7 @@ export default async function HomePage() {
       <section className="bg-[#f4f4f0] px-5 py-24 sm:px-7 md:py-32">
         <div className="mx-auto max-w-[1380px] space-y-12">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <h2 className="font-display text-[clamp(2.2rem,4.2vw,3.75rem)] font-normal leading-[1.02] tracking-[-0.025em] text-[#111113]">
+            <h2 className="font-display text-[clamp(1.9rem,4.2vw,3.75rem)] font-normal leading-[1.02] tracking-[-0.025em] text-[#111113]">
               Open projects looking for builders.
             </h2>
             <Link
@@ -115,7 +115,7 @@ export default async function HomePage() {
           </div>
 
           {typedProjects.length === 0 ? (
-            <div className="rounded-2xl border-2 border-[#cfcfc7] bg-white p-8 shadow-[0_8px_24px_-16px_rgba(17,17,19,0.2)] sm:flex sm:items-center sm:justify-between sm:p-10">
+            <div className="rounded-2xl border border-[#d8d8d2] bg-white p-8 sm:flex sm:items-center sm:justify-between sm:p-10">
               <div className="space-y-1.5">
                 <h3 className="text-[20px] font-semibold text-[#111113]">
                   Be the first open listing today.
@@ -137,7 +137,7 @@ export default async function HomePage() {
                 <Link
                   key={project._id.toString()}
                   href={`/projects/${project._id.toString()}`}
-                  className="group flex flex-col justify-between rounded-2xl border-2 border-[#cfcfc7] bg-white p-6 shadow-[0_8px_24px_-16px_rgba(17,17,19,0.22)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#1d4ed8] hover:bg-[#111113] hover:text-white hover:shadow-[0_16px_36px_-18px_rgba(29,78,216,0.4)]"
+                  className="group flex flex-col justify-between rounded-2xl border border-[#d8d8d2] bg-white p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#1d4ed8] hover:bg-[#111113] hover:text-white"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -184,7 +184,7 @@ export default async function HomePage() {
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#56565c]">
                   Categories
                 </p>
-                <h2 className="font-display text-[clamp(2rem,4vw,3.4rem)] font-normal leading-[1.04] tracking-[-0.025em] text-[#111113]">
+                <h2 className="font-display text-[clamp(1.85rem,4vw,3.4rem)] font-normal leading-[1.04] tracking-[-0.025em] text-[#111113]">
                   Browse by domain.
                 </h2>
               </div>
@@ -205,7 +205,7 @@ export default async function HomePage() {
                 <AnimateIn key={name} direction="up" delay={Math.min(idx * 0.04, 0.28)}>
                   <Link
                     href={`/projects?domain=${encodeURIComponent(name)}`}
-                    className={`group flex h-full flex-col justify-between gap-4 rounded-2xl border-2 border-[#d4d4ce] bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-18px_rgba(17,17,19,0.28)] ${hoverBorder}`}
+                    className={`group flex h-full flex-col justify-between gap-4 rounded-2xl border border-[#d8d8d2] bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 ${hoverBorder}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
@@ -237,7 +237,7 @@ export default async function HomePage() {
       <section className="px-5 py-24 sm:px-7 md:py-32">
         <div className="mx-auto max-w-[1380px] space-y-12">
           <AnimateIn direction="up">
-            <h2 className="font-display text-[clamp(2.4rem,5.4vw,5.2rem)] font-normal leading-[0.96] tracking-[-0.03em] text-[#111113]">
+            <h2 className="font-display text-[clamp(2rem,5.4vw,5.2rem)] font-normal leading-[0.96] tracking-[-0.03em] text-[#111113]">
               How a project moves.
             </h2>
           </AnimateIn>
@@ -250,7 +250,7 @@ export default async function HomePage() {
       <section className="px-5 py-24 sm:px-7 md:py-32">
         <div className="mx-auto max-w-[1380px] space-y-10">
           <AnimateIn direction="up">
-            <h2 className="font-display text-[clamp(2rem,3.6vw,3.2rem)] font-normal leading-[1.05] tracking-[-0.025em] text-[#111113]">
+            <h2 className="font-display text-[clamp(1.85rem,3.6vw,3.2rem)] font-normal leading-[1.05] tracking-[-0.025em] text-[#111113]">
               Everything inside the room.
             </h2>
           </AnimateIn>
@@ -271,7 +271,7 @@ export default async function HomePage() {
         <div className="mx-auto max-w-[1380px] space-y-16">
           <div
             aria-hidden="true"
-            className="select-none font-display text-[clamp(3.4rem,13.8vw,13rem)] font-normal leading-[0.82] tracking-[-0.04em] text-white/95"
+            className="select-none font-display text-[clamp(2.4rem,13.8vw,13rem)] font-normal leading-[0.82] tracking-[-0.04em] text-white/95"
           >
             CollabSpace
           </div>
@@ -280,19 +280,19 @@ export default async function HomePage() {
             <div className="space-y-2 md:col-span-5">
               <Link
                 href="/projects"
-                className="block text-[26px] font-normal text-[#93c5fd] hover:underline sm:text-[32px]"
+                className="block text-[22px] font-normal text-[#93c5fd] hover:underline sm:text-[32px]"
               >
                 Explore open projects
               </Link>
               <Link
                 href="/projects/new"
-                className="block text-[26px] font-normal text-[#93c5fd] hover:underline sm:text-[32px]"
+                className="block text-[22px] font-normal text-[#93c5fd] hover:underline sm:text-[32px]"
               >
                 Start a new team
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 gap-8 text-[15px] text-[#c7c7cf] sm:grid-cols-3 md:col-span-7">
+            <div className="grid grid-cols-2 gap-6 text-[15px] text-[#c7c7cf] sm:grid-cols-3 sm:gap-8 md:col-span-7">
               <div className="space-y-2.5">
                 <Link href="/projects" className="block hover:text-white">Projects</Link>
                 <Link href="/how-it-works" className="block hover:text-white">How it works</Link>
@@ -310,7 +310,7 @@ export default async function HomePage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-6 text-[13px] text-[#9b9ba6]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-6 text-[13px] text-[#9b9ba6]">
             <span>&copy; {new Date().getFullYear()} CollabSpace</span>
             <a href="#top" className="hover:text-white">
               Back to top

@@ -74,7 +74,7 @@ export function ScrollRevealQuote({
       <div className="mx-auto max-w-[1380px] space-y-14">
         <blockquote
           aria-label={formattedQuote}
-          className="font-display text-[clamp(2.2rem,6vw,5.6rem)] font-normal leading-[1.06] tracking-[-0.025em] text-[#111113]"
+          className="font-display text-[clamp(1.75rem,6vw,5.6rem)] font-normal leading-[1.06] tracking-[-0.025em] text-[#111113]"
         >
           {prefersReducedMotion ? (
             formattedQuote

@@ -1,17 +1,23 @@
 import { Project, Application } from "@/lib/models";
 import { connectDB } from "@/lib/mongoose";
+import { isValidObjectId } from "@/lib/auth-guards";
 
 export async function ActivityHeatmap({ userId }: { userId: string }) {
+  if (!isValidObjectId(userId)) {
+    return null;
+  }
+
   await connectDB();
   
   const now = new Date();
-  const ninetyDaysAgo = new Date();
-  ninetyDaysAgo.setDate(now.getDate() - 89);
-  ninetyDaysAgo.setHours(0, 0, 0, 0);
+  const ninetyDaysAgo = new Date(now);
+  ninetyDaysAgo.setUTCDate(now.getUTCDate() - 89);
+  ninetyDaysAgo.setUTCHours(0, 0, 0, 0);
 
-  // Fetch all projects created by user in last 90 days
+  // Fetch all public projects created by user in last 90 days
   const projects = await Project.find({
     ownerId: userId,
+    isPrivate: { $ne: true },
     createdAt: { $gte: ninetyDaysAgo }
   }).select("createdAt").lean();
 
@@ -21,7 +27,7 @@ export async function ActivityHeatmap({ userId }: { userId: string }) {
     createdAt: { $gte: ninetyDaysAgo }
   }).select("createdAt").lean();
 
-  // Aggregate by day string (YYYY-MM-DD)
+  // Aggregate by day string (YYYY-MM-DD in UTC)
   const activityMap: Record<string, number> = {};
   
   const formatDate = (d: Date) => {
@@ -29,23 +35,24 @@ export async function ActivityHeatmap({ userId }: { userId: string }) {
   };
 
   for (const p of projects as unknown as Array<{ createdAt: Date }>) {
-    const d = formatDate(p.createdAt);
+    const d = formatDate(new Date(p.createdAt));
     activityMap[d] = (activityMap[d] || 0) + 1;
   }
   
   for (const a of applications as unknown as Array<{ createdAt: Date }>) {
-    const d = formatDate(a.createdAt);
+    const d = formatDate(new Date(a.createdAt));
     activityMap[d] = (activityMap[d] || 0) + 1;
   }
 
-  // Generate last 90 days array
+  // Generate last 90 days array in UTC
   const days = [];
   for (let i = 0; i < 90; i++) {
     const d = new Date(ninetyDaysAgo);
-    d.setDate(ninetyDaysAgo.getDate() + i);
+    d.setUTCDate(ninetyDaysAgo.getUTCDate() + i);
+    const dateStr = formatDate(d);
     days.push({
-      dateStr: formatDate(d),
-      count: activityMap[formatDate(d)] || 0
+      dateStr,
+      count: activityMap[dateStr] || 0
     });
   }
 

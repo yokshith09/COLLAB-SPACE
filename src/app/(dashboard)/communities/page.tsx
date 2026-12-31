@@ -20,24 +20,15 @@ import {
   Project,
   User,
 } from "@/lib/models";
+import { COMMUNITY_DOMAINS } from "@/lib/models/Community";
+import { normalizeQueryParam } from "@/lib/validation";
 import { escapeRegex } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
-const DOMAINS = [
-  "Web Dev",
-  "AI/ML",
-  "Mobile",
-  "Blockchain",
-  "DevOps",
-  "Data Science",
-  "Design",
-  "Open Source",
-  "IoT",
-  "SaaS",
-];
+const DOMAINS: readonly string[] = COMMUNITY_DOMAINS;
 
 interface LeanCommunityRow {
   _id: mongoose.Types.ObjectId;
@@ -58,13 +49,14 @@ export default async function CommunitiesPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    domain?: string;
-    search?: string;
+    domain?: string | string[];
+    search?: string | string[];
   }>;
 }) {
   const sp = await searchParams;
-  const search = (sp.search || "").trim().slice(0, 80);
-  const domain = sp.domain && DOMAINS.includes(sp.domain) ? sp.domain : "";
+  const search = normalizeQueryParam(sp.search, 80);
+  const rawDomain = normalizeQueryParam(sp.domain, 50);
+  const domain = rawDomain && DOMAINS.includes(rawDomain) ? rawDomain : "";
 
   await connectDB();
 
@@ -332,27 +324,27 @@ export default async function CommunitiesPage({
                   </div>
 
                   {/* Stats row */}
-                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-[#efefe9] bg-[#fafaf8] p-2.5">
+                  <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl border border-[#efefe9] bg-[#fafaf8] p-2 sm:gap-2 sm:p-2.5">
                     <div className="flex flex-col">
-                      <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#111113] tabular">
+                      <span className="inline-flex items-center gap-1 font-mono text-[12px] font-semibold text-[#111113] tabular sm:text-[13px]">
                         <Users className="h-3 w-3 text-[#64748b]" />
                         {memberCount}
                       </span>
-                      <span className="text-[11px] text-[#64748b]">Members</span>
+                      <span className="text-[10px] text-[#64748b] sm:text-[11px]">Members</span>
                     </div>
-                    <div className="flex flex-col border-l border-[#e5e5e0] pl-2.5">
-                      <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#111113] tabular">
+                    <div className="flex flex-col border-l border-[#e5e5e0] pl-1.5 sm:pl-2.5">
+                      <span className="inline-flex items-center gap-1 font-mono text-[12px] font-semibold text-[#111113] tabular sm:text-[13px]">
                         <Calendar className="h-3 w-3 text-[#1d4ed8]" />
                         {upcomingEventCount}
                       </span>
-                      <span className="text-[11px] text-[#64748b]">Upcoming</span>
+                      <span className="text-[10px] text-[#64748b] sm:text-[11px]">Upcoming</span>
                     </div>
-                    <div className="flex flex-col border-l border-[#e5e5e0] pl-2.5">
-                      <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#111113] tabular">
+                    <div className="flex flex-col border-l border-[#e5e5e0] pl-1.5 sm:pl-2.5">
+                      <span className="inline-flex items-center gap-1 font-mono text-[12px] font-semibold text-[#111113] tabular sm:text-[13px]">
                         <FolderGit2 className="h-3 w-3 text-[#64748b]" />
                         {buildCount}
                       </span>
-                      <span className="text-[11px] text-[#64748b]">Builds</span>
+                      <span className="text-[10px] text-[#64748b] sm:text-[11px]">Builds</span>
                     </div>
                   </div>
 

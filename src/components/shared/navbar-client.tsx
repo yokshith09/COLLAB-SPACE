@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Bell, LogOut, Menu, Users, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 
 interface NavbarUser {
   id?: string;
@@ -44,9 +45,9 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-50 w-full px-3 pt-3 sm:px-6">
+    <header className="sticky top-0 z-50 w-full px-2 pt-3 sm:px-6">
       <div
-        className={`mx-auto flex h-[58px] max-w-[1380px] items-center justify-between gap-3 rounded-full border px-3 transition-all duration-300 sm:px-4 ${
+        className={`mx-auto flex h-[56px] max-w-[1380px] items-center justify-between gap-2 rounded-full border px-2.5 transition-all duration-300 sm:h-[58px] sm:gap-3 sm:px-4 ${
           scrolled
             ? "border-[#dcdcd6] bg-white/95 shadow-[0_10px_32px_-16px_rgba(15,23,42,0.18)] backdrop-blur-md"
             : "border-[#e5e5e0] bg-white/88 shadow-[0_2px_14px_-8px_rgba(15,23,42,0.08)] backdrop-blur-md"
@@ -56,7 +57,7 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
         <Link
           href="/"
           onClick={() => setMobileOpen(false)}
-          className="flex shrink-0 items-center gap-2.5 pl-1 text-[15px] font-semibold tracking-[-0.025em] text-[#111113]"
+          className="flex shrink-0 items-center gap-1.5 pl-0.5 text-[14px] font-semibold tracking-[-0.025em] text-[#111113] sm:gap-2.5 sm:pl-1 sm:text-[15px]"
         >
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1d4ed8] text-[12px] font-bold text-white">
             C
@@ -99,13 +100,14 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
         </nav>
 
         {/* Right: Actions */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <ThemeToggle />
           {user ? (
             <>
               <Link
                 href="/notifications"
                 aria-label="Notifications"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#56565c] transition-colors hover:bg-[#f4f4f0] hover:text-[#111113]"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#56565c] transition-colors hover:bg-[#f4f4f0] hover:text-[#111113] sm:h-9 sm:w-9"
               >
                 <Bell className="h-4 w-4" />
               </Link>
@@ -151,11 +153,12 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
               </Link>
               <Link
                 href="/projects/new"
-                className="group inline-flex h-9 items-center gap-1.5 rounded-full bg-[#111113] pl-4 pr-2 text-[13px] font-medium text-white transition-colors hover:bg-[#1d4ed8] active:scale-[0.98]"
+                className="group inline-flex h-8 items-center gap-1 rounded-full bg-[#111113] pl-3 pr-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#1d4ed8] active:scale-[0.98] sm:h-9 sm:gap-1.5 sm:pl-4 sm:pr-2 sm:text-[13px]"
               >
-                <span>Start a project</span>
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/15 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
-                  <ArrowUpRight className="h-3.5 w-3.5" />
+                <span className="min-[410px]:hidden">Start</span>
+                <span className="hidden min-[410px]:inline">Start a project</span>
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/15 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:h-6 sm:w-6">
+                  <ArrowUpRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 </span>
               </Link>
             </>
@@ -167,7 +170,7 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
             onClick={() => setMobileOpen((o) => !o)}
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileOpen}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#e5e5e0] bg-[#f4f4f0] text-[#111113] lg:hidden"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#e5e5e0] bg-[#f4f4f0] text-[#111113] sm:h-9 sm:w-9 lg:hidden"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>

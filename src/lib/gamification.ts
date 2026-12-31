@@ -14,24 +14,32 @@ export const ACTION_POINTS = {
 };
 
 export async function awardPoints(userId: string, points: number) {
+  if (!Number.isFinite(points) || points === 0) return;
   try {
-    const user = await User.findById(userId);
-    if (!user) return;
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { $inc: { points } },
+      { new: true }
+    );
+    if (!updated) return;
 
-    user.points = (user.points || 0) + points;
-    
-    // Check for new badges
-    const currentBadges = new Set(user.badges || []);
-    
+    const existingBadges = new Set(updated.badges || []);
+    const newBadges: string[] = [];
     for (const badge of Object.values(BADGES)) {
-      if (user.points >= badge.threshold && !currentBadges.has(badge.name)) {
-        currentBadges.add(badge.name);
+      if (updated.points >= badge.threshold && !existingBadges.has(badge.name)) {
+        newBadges.push(badge.name);
       }
     }
-    
-    user.badges = Array.from(currentBadges);
-    await user.save();
-    return user;
+
+    if (newBadges.length > 0) {
+      return await User.findByIdAndUpdate(
+        userId,
+        { $addToSet: { badges: { $each: newBadges } } },
+        { new: true }
+      );
+    }
+
+    return updated;
   } catch (error) {
     console.error("Error awarding points:", error);
   }

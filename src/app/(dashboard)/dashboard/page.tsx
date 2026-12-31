@@ -64,14 +64,8 @@ export default async function DashboardPage() {
   if (!session?.user?.email) redirect("/sign-in");
 
   await connectDB();
-  let user = await User.findOne({ email: session.user.email });
-  if (!user) {
-    user = await User.create({
-      name: session.user.name || "Anonymous",
-      email: session.user.email,
-      avatar: session.user.image || undefined,
-    });
-  }
+  const user = await User.findOne({ email: session.user.email });
+  if (!user) redirect("/sign-in");
 
   const uid = user._id;
   const { getRecommendedProjects } = await import("@/lib/matching");
@@ -120,13 +114,20 @@ export default async function DashboardPage() {
     Boolean(a.projectId?._id)
   );
 
-  const teamCounts: Record<string, number> = {};
-  for (const p of ownedProjects) {
-    teamCounts[p._id.toString()] = await TeamMember.countDocuments({
-      projectId: p._id,
-      removedAt: { $exists: false },
-    });
-  }
+  const ownedProjectIds = ownedProjects.map((p) => p._id);
+  const teamAgg =
+    ownedProjectIds.length > 0
+      ? await TeamMember.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+          {
+            $match: {
+              projectId: { $in: ownedProjectIds },
+              removedAt: { $exists: false },
+            },
+          },
+          { $group: { _id: "$projectId", count: { $sum: 1 } } },
+        ])
+      : [];
+  const teamCounts = new Map(teamAgg.map((row) => [row._id.toString(), row.count]));
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6">
@@ -233,7 +234,7 @@ export default async function DashboardPage() {
                     </Badge>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {teamCounts[p._id.toString()] ?? 0}/{p.teamSizeMax} members
+                    {teamCounts.get(p._id.toString()) ?? 0}/{p.teamSizeMax} members
                   </p>
                 </div>
               </Link>

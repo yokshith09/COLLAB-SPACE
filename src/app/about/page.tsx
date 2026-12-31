@@ -7,7 +7,7 @@ export default function AboutPage() {
       <section className="bg-[#f4f4f0] px-5 py-24 sm:px-7 md:py-32">
         <div className="mx-auto max-w-[1380px] space-y-8">
           <AnimateIn direction="up">
-            <h1 className="max-w-[16ch] font-display text-[clamp(2.8rem,7vw,6.2rem)] font-normal leading-[0.94] tracking-[-0.03em] text-[#111113]">
+            <h1 className="max-w-[16ch] font-display text-[clamp(2.2rem,7vw,6.2rem)] font-normal leading-[0.94] tracking-[-0.03em] text-[#111113]">
               Built for people who finish projects.
             </h1>
           </AnimateIn>
@@ -47,7 +47,7 @@ export default function AboutPage() {
 
         <section className="flex flex-col justify-between gap-8 sm:flex-row sm:items-end">
           <div className="space-y-2">
-            <h2 className="font-display text-[clamp(2rem,4vw,3.4rem)] font-normal leading-tight text-[#111113]">
+            <h2 className="font-display text-[clamp(1.75rem,4vw,3.4rem)] font-normal leading-tight text-[#111113]">
               Start your next team today.
             </h2>
             <p className="text-[16px] text-[#56565c]">

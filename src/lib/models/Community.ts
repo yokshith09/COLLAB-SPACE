@@ -1,5 +1,18 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
+export const COMMUNITY_DOMAINS = [
+  "Web Dev",
+  "AI/ML",
+  "Mobile",
+  "Blockchain",
+  "DevOps",
+  "Data Science",
+  "Design",
+  "Open Source",
+  "IoT",
+  "SaaS",
+] as const;
+
 export interface ICommunityAnnouncement {
   title: string;
   body: string;
@@ -43,8 +56,22 @@ const CommunitySchema = new Schema<ICommunity>(
     description: { type: String, required: true, trim: true, maxlength: 4000 },
     domain: { type: String, required: true, trim: true },
     location: { type: String, default: "Online", trim: true, maxlength: 100 },
-    tags: [{ type: String, trim: true }],
-    rules: [{ type: String, trim: true }],
+    tags: {
+      type: [{ type: String, trim: true, maxlength: 30 }],
+      default: [],
+      validate: {
+        validator: (arr: string[]) => arr.length <= 10,
+        message: "A maximum of 10 tags is allowed",
+      },
+    },
+    rules: {
+      type: [{ type: String, trim: true, maxlength: 280 }],
+      default: [],
+      validate: {
+        validator: (arr: string[]) => arr.length <= 20,
+        message: "A maximum of 20 rules is allowed",
+      },
+    },
     isPrivate: { type: Boolean, default: false },
     inviteCode: { type: String, trim: true },
     pinnedAnnouncement: { type: CommunityAnnouncementSchema, required: false },

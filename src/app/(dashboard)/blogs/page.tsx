@@ -38,6 +38,7 @@ export default async function BlogsPage() {
 
   const rawBlogs = (await Blog.find()
     .sort({ createdAt: -1 })
+    .limit(50)
     .populate("authorId", "name avatar")
     .lean()) as unknown as RawBlog[];
 
@@ -64,13 +65,13 @@ export default async function BlogsPage() {
   });
 
   // Simple trends algorithm: count tag frequency in the latest blogs
-  const tagCounts: Record<string, number> = {};
-  blogs.forEach(b => {
+  const tagCounts = new Map<string, number>();
+  blogs.forEach((b) => {
     b.tags.forEach((t: string) => {
-      tagCounts[t] = (tagCounts[t] || 0) + 1;
+      tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
     });
   });
-  const trends = Object.entries(tagCounts)
+  const trends = Array.from(tagCounts.entries())
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([name, count]) => ({ name, count }));

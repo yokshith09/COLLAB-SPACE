@@ -5,17 +5,18 @@ export function getDatabaseDiagnostic(error: unknown): { code: string; message: 
     return { code: "DUPLICATE_KEY", message: "An account already exists for this email." };
   }
   if (msg.includes("etimedout") || msg.includes("econnrefused") || msg.includes("enotfound")) {
-    return { code: "DB_UNREACHABLE", message: "Cannot reach the database. Check DATABASE_URL." };
+    return { code: "DB_UNREACHABLE", message: "Service is temporarily unavailable. Please try again later." };
   }
   if (msg.includes("authentication failed") || msg.includes("auth failed")) {
-    return { code: "DB_AUTH_FAILED", message: "Database authentication failed. Check credentials in DATABASE_URL." };
+    return { code: "DB_AUTH_FAILED", message: "Service is temporarily unavailable. Please try again later." };
   }
   if (msg.includes("ssl") || msg.includes("certificate")) {
-    return { code: "DB_SSL", message: "SSL connection error. Check your MongoDB connection string." };
+    return { code: "DB_SSL", message: "Service is temporarily unavailable. Please try again later." };
   }
-  return { code: "DB_ERROR", message: "Database error: " + (error instanceof Error ? error.message : String(error)).substring(0, 150) };
+  return { code: "DB_ERROR", message: "A database error occurred. Please try again later." };
 }
 
 export function getSafeDatabaseErrorLog(error: unknown) {
-  return { diagnostic: getDatabaseDiagnostic(error), message: error instanceof Error ? error.message : String(error) };
+  const diagnostic = getDatabaseDiagnostic(error);
+  return { code: diagnostic.code, message: error instanceof Error ? error.name : "UnknownError" };
 }

@@ -102,8 +102,8 @@ export function BlogFeed({ initialBlogs }: { initialBlogs: BlogFeedItem[] }) {
 
             {blog.tags.length > 0 && (
               <div className="flex flex-wrap gap-2 pt-2">
-                {blog.tags.map((tag: string) => (
-                  <Badge key={tag} variant="secondary" className="font-normal text-xs">#{tag}</Badge>
+                {blog.tags.map((tag: string, idx: number) => (
+                  <Badge key={`${tag}-${idx}`} variant="secondary" className="font-normal text-xs">#{tag}</Badge>
                 ))}
               </div>
             )}
@@ -117,9 +117,13 @@ export function BlogFeed({ initialBlogs }: { initialBlogs: BlogFeedItem[] }) {
                 {blog.likesCount}
               </button>
               <button 
-                onClick={() => {
-                  navigator.clipboard.writeText(`${window.location.origin}/blogs#${blog.id}`);
-                  toast({ title: "Link copied!" });
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(`${window.location.origin}/blogs#${blog.id}`);
+                    toast({ title: "Link copied!" });
+                  } catch {
+                    toast({ title: "Could not copy link", variant: "destructive" });
+                  }
                 }}
                 className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
               >

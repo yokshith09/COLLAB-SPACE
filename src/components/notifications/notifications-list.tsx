@@ -21,16 +21,32 @@ export function NotificationsList({ notifications }: { notifications: Notificati
   const { toast } = useToast();
 
   async function markAllRead() {
-    const res = await fetch("/api/notifications/read-all", { method: "PUT" });
-    if (res.ok) {
-      router.refresh();
-      toast({ title: "All marked as read" });
+    try {
+      const res = await fetch("/api/notifications/read-all", { method: "PUT" });
+      if (res.ok) {
+        router.refresh();
+        toast({ title: "All marked as read" });
+      }
+    } catch {
+      toast({
+        title: "Failed to mark notifications as read",
+        variant: "destructive",
+      });
     }
   }
 
   async function markRead(id: string) {
-    await fetch(`/api/notifications/${id}/read`, { method: "PUT" });
-    router.refresh();
+    try {
+      const res = await fetch(`/api/notifications/${id}/read`, {
+        method: "PUT",
+        keepalive: true,
+      });
+      if (res.ok) {
+        router.refresh();
+      }
+    } catch {
+      // Ignore transient/navigation aborts cleanly.
+    }
   }
 
   const unread = notifications.filter((n) => !n.isRead).length;

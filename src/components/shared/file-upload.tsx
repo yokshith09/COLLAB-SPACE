@@ -6,26 +6,37 @@ import { Upload, Loader2 } from "lucide-react";
 
 interface FileUploadProps {
   projectId?: string;
+  uploadType?: "avatar" | "resume" | "attachment";
   onUploadComplete?: (url: string, name: string) => void;
   accept?: string;
   maxSize?: number;
   buttonText?: string;
 }
 
-export function FileUpload({ onUploadComplete, accept = "*", maxSize = 10 * 1024 * 1024, buttonText = "Upload File" }: FileUploadProps) {
+export function FileUpload({
+  uploadType = "attachment",
+  onUploadComplete,
+  accept = "image/png,image/jpeg,image/webp,application/pdf",
+  maxSize = 2 * 1024 * 1024,
+  buttonText = "Upload File",
+}: FileUploadProps) {
   const { toast } = useToast();
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   async function uploadFile(file: File) {
     if (file.size > maxSize) {
-      toast({ title: "File too large", description: `Max ${Math.round(maxSize / 1024 / 1024)}MB`, variant: "destructive" });
+      toast({
+        title: "File too large",
+        description: `Max ${Math.round(maxSize / 1024 / 1024)}MB`,
+        variant: "destructive",
+      });
       return;
     }
 
     const formData = new FormData();
     formData.append("file", file);
-    formData.append("type", "attachment");
+    formData.append("type", uploadType);
 
     setUploading(true);
     try {
@@ -34,13 +45,36 @@ export function FileUpload({ onUploadComplete, accept = "*", maxSize = 10 * 1024
         body: formData,
       });
 
-      if (!res.ok) throw new Error("Upload failed");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast({
+          title: "Upload failed",
+          description:
+            data && typeof data.error === "string"
+              ? data.error
+              : "Could not upload this file.",
+          variant: "destructive",
+        });
+        return;
+      }
 
-      const data = await res.json();
+      if (!data || typeof data.url !== "string") {
+        toast({
+          title: "Upload failed",
+          description: "Unexpected server response.",
+          variant: "destructive",
+        });
+        return;
+      }
+
       onUploadComplete?.(data.url, file.name);
       toast({ title: "File uploaded" });
     } catch {
-      toast({ title: "Upload failed", variant: "destructive" });
+      toast({
+        title: "Upload failed",
+        description: "Network error while uploading file.",
+        variant: "destructive",
+      });
     } finally {
       setUploading(false);
     }
@@ -48,6 +82,7 @@ export function FileUpload({ onUploadComplete, accept = "*", maxSize = 10 * 1024
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) uploadFile(file);
   }
 

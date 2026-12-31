@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { motion } from "framer-motion";
 
 const STAGES = [
@@ -36,7 +37,7 @@ const STAGES = [
 export function StagesBar() {
   return (
     <div data-ui className="space-y-8">
-      <div className="flex flex-col gap-2 md:flex-row">
+      <div className="flex flex-col gap-3 md:flex-row md:gap-2">
         {STAGES.map((stage, i) => (
           <motion.div
             key={stage.duration}
@@ -44,8 +45,8 @@ export function StagesBar() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-60px" }}
             transition={{ duration: 0.55, delay: i * 0.08, ease: [0.16, 1, 0.3, 1] }}
-            style={{ flexGrow: stage.grow, flexBasis: 0 }}
-            className="flex flex-col gap-4"
+            style={{ "--stage-grow": stage.grow } as CSSProperties}
+            className="flex flex-col gap-3 md:basis-0 md:gap-4 md:[flex-grow:var(--stage-grow)]"
           >
             <div
               className={`flex min-h-[120px] flex-col justify-between rounded-[6px] p-5 md:min-h-[190px] ${stage.bg} ${stage.ink}`}

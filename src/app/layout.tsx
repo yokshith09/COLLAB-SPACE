@@ -35,14 +35,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body
-        className="min-h-screen bg-[#ffffff] text-[#111113] font-sans antialiased selection:bg-[#dbeafe] selection:text-[#1e3a8a]"
+        className="min-h-screen bg-[#ffffff] text-[#111113] font-sans antialiased selection:bg-[#dbeafe] selection:text-[#1e3a8a] dark:bg-[#0b0d12] dark:text-[#f1f5f9] dark:selection:bg-[#1d4ed8]/40 dark:selection:text-white"
         suppressHydrationWarning
       >
         <ThemeProvider
           attribute="class"
           defaultTheme="light"
-          forcedTheme="light"
-          enableSystem={false}
+          enableSystem={true}
           disableTransitionOnChange
         >
           <QueryProvider>

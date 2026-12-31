@@ -19,14 +19,8 @@ export default async function NotificationsPage() {
   if (!session?.user?.email) redirect("/sign-in");
 
   await connectDB();
-  let user = await User.findOne({ email: session.user.email });
-  if (!user) {
-    user = await User.create({
-      name: session.user.name || "Anonymous",
-      email: session.user.email,
-      avatar: session.user.image || undefined,
-    });
-  }
+  const user = await User.findOne({ email: session.user.email });
+  if (!user) redirect("/sign-in");
 
   const rawNotifications = (await Notification.find({ userId: user._id })
     .sort({ createdAt: -1 })

@@ -11,13 +11,12 @@ import {
   Archive,
   ArrowLeft,
   ArrowUpRight,
+  Ban,
   BookOpen,
   Building2,
   Calendar,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Code,
   Compass,
@@ -34,12 +33,12 @@ import {
   Loader2,
   Lock,
   MessageSquare,
+  PauseCircle,
   Pencil,
   Plus,
   RotateCcw,
   Send,
   Settings,
-  Share2,
   SlidersHorizontal,
   Sparkles,
   Target,
@@ -84,6 +83,7 @@ import {
 } from "@/actions/project";
 import type { ProjectResourceKind } from "@/lib/models/Project";
 import { daysLeft, formatDate, getHealthStatus, timeAgo } from "@/lib/utils";
+import { isSafeHttpUrl, isSafeMediaOrHttpUrl } from "@/lib/validation";
 
 interface TeamMemberItem {
   id: string;
@@ -262,12 +262,14 @@ interface ProjectDetailProps {
   relatedProjects?: RelatedProject[];
 }
 
-type OwnerTab = "overview" | "applications" | "matching";
+type OwnerTab = "overview" | "applications" | "matching" | "manage";
 
 const STATUS_BADGE: Record<string, string> = {
   OPEN: "bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]",
   FULL: "bg-[#fffbeb] text-[#b45309] border-[#fde68a]",
   ACTIVE: "bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]",
+  ON_HOLD: "bg-[#fffbeb] text-[#b45309] border-[#fde68a]",
+  SUSPENDED: "bg-[#fff1f2] text-[#be123c] border-[#fecdd3]",
   COMPLETED: "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]",
   CANCELLED: "bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]",
 };
@@ -279,16 +281,6 @@ const RESOURCE_KIND_LABELS: Record<ProjectResourceKind, string> = {
   DEMO: "Demo",
   OTHER: "Link",
 };
-
-function isSafeHttpUrl(raw?: string): raw is string {
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 function getResourceIcon(kind?: ProjectResourceKind) {
   switch (kind) {
@@ -324,7 +316,6 @@ export function ProjectDetail({
   const [activeSnapshot, setActiveSnapshot] = useState<"domain" | "seats" | "deadline" | "activity" | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedBrief, setCopiedBrief] = useState(false);
-  const [aboutExpanded, setAboutExpanded] = useState(false);
 
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyMessage, setApplyMessage] = useState("");
@@ -414,7 +405,6 @@ export function ProjectDetail({
   const isDeadlineExpired = deadlineText === "Expired";
   const isDeadlineUrgent =
     deadlineText === "Today" || deadlineText === "1 day left" || /^[2-5] days left$/.test(deadlineText);
-  const isLongAbout = project.description.length > 380;
 
   async function handleCopyBrief() {
     const text = `${project.title} (by ${project.owner.name})\n\nProblem: ${project.problemStatement}`;
@@ -441,8 +431,11 @@ export function ProjectDetail({
         commitment.cadence ||
         commitment.communication)
   );
-  const safeGithubUrl = isSafeHttpUrl(project.githubUrl) ? project.githubUrl : undefined;
-  const safeDemoUrl = isSafeHttpUrl(project.demoUrl) ? project.demoUrl : undefined;
+  const safeGithubUrl =
+    project.githubUrl && isSafeHttpUrl(project.githubUrl) ? project.githubUrl : undefined;
+  const safeDemoUrl =
+    project.demoUrl && isSafeHttpUrl(project.demoUrl) ? project.demoUrl : undefined;
+  const safeGallery = (project.gallery ?? []).filter((img) => isSafeHttpUrl(img));
   const safeResources = (project.resources ?? []).filter((res) => isSafeHttpUrl(res.url));
   const hasAnyResources = Boolean(safeGithubUrl || safeDemoUrl || safeResources.length > 0);
   const screeningQuestions = project.screeningQuestions ?? [];
@@ -490,31 +483,8 @@ export function ProjectDetail({
     setApplyOpen(true);
   }
 
-  const sectionAnchors = [
-    { id: "section-problem", label: "Problem" },
-    { id: "section-about", label: "About" },
-    ...(openRoles.length > 0 ? [{ id: "section-roles", label: "Roles" }] : []),
-    ...(project.requiredSkills.length > 0 ? [{ id: "section-skills", label: "Skills" }] : []),
-    ...(updates.length > 0 || isOwner ? [{ id: "section-updates", label: "Updates" }] : []),
-    ...(hasAnyResources ? [{ id: "section-resources", label: "Resources" }] : []),
-    { id: "section-share", label: "Share" },
-  ];
-
-  function scrollToSection(sectionId: string) {
-    const scroll = () => {
-      const el = document.getElementById(sectionId);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-    if (sectionId !== "section-share" && isOwner && activeTab !== "overview") {
-      setActiveTab("overview");
-      setTimeout(scroll, 60);
-    } else {
-      scroll();
-    }
-  }
-
   async function handleQuickStatusChange(
-    nextStatus: "ACTIVE" | "COMPLETED" | "CANCELLED",
+    nextStatus: "ACTIVE" | "ON_HOLD" | "SUSPENDED" | "COMPLETED" | "CANCELLED",
     confirmMessage?: string
   ) {
     if (confirmMessage && !window.confirm(confirmMessage)) return;
@@ -524,13 +494,14 @@ export function ProjectDetail({
     if (res.error) {
       toast({ title: "Could not update status", description: res.error, variant: "destructive" });
     } else {
-      const statusLabel =
-        nextStatus === "ACTIVE"
-          ? "Marked as building"
-          : nextStatus === "COMPLETED"
-            ? "Marked as completed"
-            : "Project archived";
-      toast({ title: statusLabel });
+      const statusLabels: Record<typeof nextStatus, string> = {
+        ACTIVE: "Marked as building",
+        ON_HOLD: "Project put on hold",
+        SUSPENDED: "Project suspended",
+        COMPLETED: "Marked as completed",
+        CANCELLED: "Project archived",
+      };
+      toast({ title: statusLabels[nextStatus] });
       router.refresh();
     }
   }
@@ -727,12 +698,16 @@ export function ProjectDetail({
     }
   }
 
-  function copyInviteUrl() {
+  async function copyInviteUrl() {
     if (typeof window === "undefined" || !project.inviteCode) return;
-    navigator.clipboard.writeText(`${window.location.origin}/invite/${project.inviteCode}`);
-    setCopiedLink(true);
-    toast({ title: "Invite link copied" });
-    setTimeout(() => setCopiedLink(false), 1800);
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/invite/${project.inviteCode}`);
+      setCopiedLink(true);
+      toast({ title: "Invite link copied" });
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      toast({ title: "Could not copy invite link", variant: "destructive" });
+    }
   }
 
   async function handleRestoreProject() {
@@ -740,10 +715,10 @@ export function ProjectDetail({
     const res = await reactivateProject(project.id);
     setRestoring(false);
     if (res.error) {
-      toast({ title: "Could not restore", description: res.error, variant: "destructive" });
+      toast({ title: "Could not reactivate", description: res.error, variant: "destructive" });
     } else {
       toast({
-        title: "Project restored",
+        title: "Project reactivated",
         description: `Status is now ${res.status || "OPEN"}. Your 30-day activity window has reset.`,
       });
       router.refresh();
@@ -769,6 +744,7 @@ export function ProjectDetail({
     { id: "overview", label: "Overview" },
     { id: "applications", label: "Applications", badge: pendingAppsCount || allApplications.length },
     { id: "matching", label: "Matching builders", badge: recommendedUsers.length },
+    { id: "manage", label: "Manage" },
   ];
 
   return (
@@ -787,10 +763,10 @@ export function ProjectDetail({
         <div className="max-w-3xl space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${STATUS_BADGE[project.status] || "bg-[#f1f5f9] text-[#334155]"
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${STATUS_BADGE[project.status] || "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]"
                 }`}
             >
-              {project.status}
+              {project.status.replace("_", " ")}
             </span>
             <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 text-[12px] font-medium text-[#334155]">
               {project.domain}
@@ -919,15 +895,6 @@ export function ProjectDetail({
             </Dialog>
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-10 gap-1.5 rounded-full px-4"
-            onClick={() => scrollToSection("section-share")}
-          >
-            <Share2 className="h-3.5 w-3.5" /> Share
-          </Button>
-
           {canApply &&
             (!currentUser ? (
               <Button
@@ -1002,10 +969,10 @@ export function ProjectDetail({
                         ))}
                       </div>
                     )}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <Label className="shrink-0 text-xs text-[#56565c]">Resume (optional)</Label>
-                      {resumePreview ? (
-                        <div className="flex items-center gap-2">
+                      {resumePreview && isSafeMediaOrHttpUrl(resumePreview, "resume") ? (
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button type="button" variant="outline" size="sm" asChild>
                             <a href={resumePreview} target="_blank" rel="noopener noreferrer">
                               View attached
@@ -1025,10 +992,15 @@ export function ProjectDetail({
                           <FileUpload
                             projectId="temp"
                             onUploadComplete={(url) => {
-                              setResumePreview(url);
-                              toast({ title: "Resume attached" });
+                              if (isSafeMediaOrHttpUrl(url, "resume")) {
+                                setResumePreview(url);
+                                toast({ title: "Resume attached" });
+                              } else {
+                                toast({ title: "Invalid resume file", variant: "destructive" });
+                              }
                             }}
-                            accept=".pdf,.doc,.docx,image/*"
+                            accept=".pdf,.png,.jpg,.jpeg,.webp"
+                            uploadType="resume"
                             maxSize={2 * 1024 * 1024}
                             buttonText="Upload resume"
                           />
@@ -1075,7 +1047,9 @@ export function ProjectDetail({
       </div>
 
       {/* 4-stage Lifecycle Tracker */}
-      {project.status !== "CANCELLED" && (
+      {project.status !== "CANCELLED" &&
+        project.status !== "ON_HOLD" &&
+        project.status !== "SUSPENDED" && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {lifecycleStages.map((stage, idx) => {
             const done = idx < stageIndex;
@@ -1083,9 +1057,9 @@ export function ProjectDetail({
             return (
               <div
                 key={stage}
-                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium ${
+                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-[12px] font-medium ${
                   current
-                    ? "border-[#1d4ed8]/40 bg-[#eff6ff] text-[#1d4ed8]"
+                    ? "border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]"
                     : done
                       ? "border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]"
                       : "border-[#e5e5e0] bg-[#fafaf8] text-[#64748b]"
@@ -1097,7 +1071,7 @@ export function ProjectDetail({
                       ? "bg-[#1d4ed8] text-white"
                       : done
                         ? "bg-[#047857] text-white"
-                        : "bg-white text-[#64748b]"
+                        : "border border-[#e5e5e0] bg-white text-[#64748b]"
                   }`}
                 >
                   {done ? <Check className="h-3 w-3" /> : idx + 1}
@@ -1109,30 +1083,110 @@ export function ProjectDetail({
         </div>
       )}
 
-      {/* Archived / Expired Project Restore Banner (Owner Only) */}
-      {isOwner && project.status === "CANCELLED" && (
-        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#fecaca] bg-[#fef2f2] p-5 sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <h2 className="text-[15px] font-semibold text-[#991b1b]">
-              This project is archived or expired
-            </h2>
-            <p className="text-[13px] text-[#7f1d1d]">
-              Restore it to reopen recruiting (or set it to FULL if all seats are taken) and reset the 30-day inactivity clock.
-            </p>
+      {/* Paused / Suspended / Archived Status Banner */}
+      {project.status === "ON_HOLD" && (
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#fde68a] bg-[#fffbeb] p-5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#fde68a] bg-white text-[#b45309]">
+              <PauseCircle className="h-4 w-4" />
+            </span>
+            <div className="space-y-0.5">
+              <h2 className="text-[15px] font-semibold text-[#92400e]">
+                This project is currently on hold
+              </h2>
+              <p className="text-[13px] text-[#78350f]">
+                Recruiting is paused.{" "}
+                {isOwner
+                  ? "Reactivate it anytime to reopen recruiting and reset the 30-day activity window."
+                  : "Check back later when the team resumes."}
+              </p>
+            </div>
           </div>
-          <Button
-            size="sm"
-            onClick={handleRestoreProject}
-            disabled={restoring}
-            className="shrink-0 gap-1.5 rounded-full bg-[#1d4ed8] px-5 text-white hover:bg-[#1e40af]"
-          >
-            {restoring ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RotateCcw className="h-3.5 w-3.5" />
-            )}
-            {restoring ? "Restoring..." : "Restore project"}
-          </Button>
+          {isOwner && (
+            <Button
+              size="sm"
+              onClick={handleRestoreProject}
+              disabled={restoring}
+              className="shrink-0 gap-1.5 rounded-full bg-[#1d4ed8] px-5 text-white hover:bg-[#1e40af]"
+            >
+              {restoring ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              {restoring ? "Reactivating..." : "Reactivate project"}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {project.status === "SUSPENDED" && (
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#fecdd3] bg-[#fff1f2] p-5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#fecdd3] bg-white text-[#be123c]">
+              <Ban className="h-4 w-4" />
+            </span>
+            <div className="space-y-0.5">
+              <h2 className="text-[15px] font-semibold text-[#9f1239]">
+                This project is suspended
+              </h2>
+              <p className="text-[13px] text-[#881337]">
+                {isOwner
+                  ? "Reactivate this project to return it to active listings and reset the 30-day activity window."
+                  : "This project is temporarily paused and not accepting new applications."}
+              </p>
+            </div>
+          </div>
+          {isOwner && (
+            <Button
+              size="sm"
+              onClick={handleRestoreProject}
+              disabled={restoring}
+              className="shrink-0 gap-1.5 rounded-full bg-[#1d4ed8] px-5 text-white hover:bg-[#1e40af]"
+            >
+              {restoring ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              {restoring ? "Reactivating..." : "Reactivate project"}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {project.status === "CANCELLED" && (
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#fecaca] bg-[#fef2f2] p-5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#fecaca] bg-white text-[#b91c1c]">
+              <Archive className="h-4 w-4" />
+            </span>
+            <div className="space-y-0.5">
+              <h2 className="text-[15px] font-semibold text-[#991b1b]">
+                This project is archived or expired
+              </h2>
+              <p className="text-[13px] text-[#7f1d1d]">
+                {isOwner
+                  ? "Reactivate it to reopen recruiting (or set it to FULL if all seats are taken) and reset the 30-day inactivity clock."
+                  : "This project is archived and no longer accepting new applications."}
+              </p>
+            </div>
+          </div>
+          {isOwner && (
+            <Button
+              size="sm"
+              onClick={handleRestoreProject}
+              disabled={restoring}
+              className="shrink-0 gap-1.5 rounded-full bg-[#1d4ed8] px-5 text-white hover:bg-[#1e40af]"
+            >
+              {restoring ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              {restoring ? "Reactivating..." : "Reactivate project"}
+            </Button>
+          )}
         </div>
       )}
 
@@ -1257,7 +1311,7 @@ export function ProjectDetail({
         <div className="min-w-0 space-y-7">
           {/* Owner Segmented Navigation Tabs */}
           {isOwner && (
-            <div className="flex flex-wrap gap-1 border-b border-[#e5e5e0]">
+            <div className="flex flex-nowrap gap-1 overflow-x-auto border-b border-[#e5e5e0] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {ownerTabs.map((t) => {
                 const isActive = activeTab === t.id;
                 return (
@@ -1265,7 +1319,7 @@ export function ProjectDetail({
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id)}
-                    className={`relative inline-flex items-center gap-2 px-3 pb-3 text-[14px] font-medium transition-colors ${isActive ? "text-[#111113]" : "text-[#64748b] hover:text-[#111113]"
+                    className={`relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3 pb-3 text-[14px] font-medium transition-colors ${isActive ? "text-[#111113]" : "text-[#64748b] hover:text-[#111113]"
                       }`}
                   >
                     <span>{t.label}</span>
@@ -1294,28 +1348,8 @@ export function ProjectDetail({
 
           {/* OVERVIEW TAB */}
           {(!isOwner || activeTab === "overview") && (
-            <div className="space-y-8">
-              {/* Quick Section Jump Pills */}
-              <nav
-                aria-label="Jump to section"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                {sectionAnchors.map((item) => (
-                  <a
-                    key={item.id}
-                    href={`#${item.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      scrollToSection(item.id);
-                    }}
-                    className="rounded-full border border-[#e5e5e0] bg-[#f4f4f0] px-3 py-1 text-[12px] font-medium text-[#56565c] transition-colors hover:border-[#1d4ed8]/40 hover:bg-white hover:text-[#111113]"
-                  >
-                    {item.label}
-                  </a>
-                ))}
-              </nav>
-
-              {/* Interactive Highlighted Project Snapshot Tiles */}
+            <div className="space-y-6">
+              {/* Interactive Snapshot Strip — Clean Uniform 1px Hairline Borders */}
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {/* DOMAIN */}
@@ -1323,10 +1357,10 @@ export function ProjectDetail({
                     type="button"
                     onClick={() => toggleSnapshot("domain")}
                     aria-expanded={activeSnapshot === "domain"}
-                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm ${
+                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-colors ${
                       activeSnapshot === "domain"
-                        ? "border-[#1d4ed8] bg-[#eff6ff] ring-2 ring-[#1d4ed8]/15"
-                        : "border-[#e5e5e0] bg-white hover:border-[#1d4ed8]/45"
+                        ? "border-[#1d4ed8] bg-[#eff6ff]"
+                        : "border-[#e5e5e0] bg-white hover:border-[#cbd5e1]"
                     }`}
                   >
                     <div className="flex w-full items-center justify-between">
@@ -1342,7 +1376,8 @@ export function ProjectDetail({
                         {project.domain}
                       </p>
                       <p className="mt-0.5 text-[11px] text-[#64748b]">
-                        {project.requiredSkills.length} {project.requiredSkills.length === 1 ? "skill" : "skills"} listed
+                        {project.requiredSkills.length}{" "}
+                        {project.requiredSkills.length === 1 ? "skill" : "skills"} listed
                       </p>
                     </div>
                   </button>
@@ -1352,19 +1387,17 @@ export function ProjectDetail({
                     type="button"
                     onClick={() => toggleSnapshot("seats")}
                     aria-expanded={activeSnapshot === "seats"}
-                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm ${
+                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-colors ${
                       activeSnapshot === "seats"
-                        ? "border-[#1d4ed8] bg-[#eff6ff] ring-2 ring-[#1d4ed8]/15"
-                        : openSeats > 0
-                          ? "border-[#bfdbfe] bg-[#eff6ff]/45 hover:border-[#1d4ed8]"
-                          : "border-[#e5e5e0] bg-white hover:border-[#111113]/40"
+                        ? "border-[#1d4ed8] bg-[#eff6ff]"
+                        : "border-[#e5e5e0] bg-white hover:border-[#cbd5e1]"
                     }`}
                   >
                     <div className="flex w-full items-center justify-between">
                       <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#1d4ed8]">
                         Seats
                       </span>
-                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-white text-[#1d4ed8] shadow-xs">
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[#eff6ff] text-[#1d4ed8]">
                         <Users className="h-3.5 w-3.5" />
                       </span>
                     </div>
@@ -1380,7 +1413,7 @@ export function ProjectDetail({
                           <span
                             key={i}
                             className={`h-1.5 flex-1 rounded-full ${
-                              i < project.team.length ? "bg-[#1d4ed8]" : "bg-[#dbeafe]"
+                              i < project.team.length ? "bg-[#1d4ed8]" : "bg-[#e5e5e0]"
                             }`}
                           />
                         ))}
@@ -1393,16 +1426,12 @@ export function ProjectDetail({
                     type="button"
                     onClick={() => toggleSnapshot("deadline")}
                     aria-expanded={activeSnapshot === "deadline"}
-                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm ${
+                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-colors ${
                       activeSnapshot === "deadline"
                         ? isDeadlineExpired
-                          ? "border-[#dc2626] bg-[#fef2f2] ring-2 ring-[#dc2626]/15"
-                          : "border-[#1d4ed8] bg-[#eff6ff] ring-2 ring-[#1d4ed8]/15"
-                        : isDeadlineExpired
-                          ? "border-[#fecaca] bg-[#fef2f2]/80 hover:border-[#ef4444]"
-                          : isDeadlineUrgent
-                            ? "border-[#fde68a] bg-[#fffbeb]/80 hover:border-[#f59e0b]"
-                            : "border-[#e5e5e0] bg-white hover:border-[#1d4ed8]/45"
+                          ? "border-[#dc2626] bg-[#fef2f2]"
+                          : "border-[#1d4ed8] bg-[#eff6ff]"
+                        : "border-[#e5e5e0] bg-white hover:border-[#cbd5e1]"
                     }`}
                   >
                     <div className="flex w-full items-center justify-between">
@@ -1418,12 +1447,12 @@ export function ProjectDetail({
                         Deadline
                       </span>
                       <span
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-lg bg-white shadow-xs ${
+                        className={`inline-flex h-6 w-6 items-center justify-center rounded-lg ${
                           isDeadlineExpired
-                            ? "text-[#b91c1c]"
+                            ? "bg-[#fef2f2] text-[#b91c1c]"
                             : isDeadlineUrgent
-                              ? "text-[#b45309]"
-                              : "text-[#111113]"
+                              ? "bg-[#fffbeb] text-[#b45309]"
+                              : "bg-[#f4f4f0] text-[#111113]"
                         }`}
                       >
                         {isDeadlineExpired ? (
@@ -1456,18 +1485,14 @@ export function ProjectDetail({
                     type="button"
                     onClick={() => toggleSnapshot("activity")}
                     aria-expanded={activeSnapshot === "activity"}
-                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm ${
+                    className={`group flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-colors ${
                       activeSnapshot === "activity"
                         ? health.label === "Ghost"
-                          ? "border-[#dc2626] bg-[#fef2f2] ring-2 ring-[#dc2626]/15"
+                          ? "border-[#dc2626] bg-[#fef2f2]"
                           : health.label === "Slow"
-                            ? "border-[#d97706] bg-[#fffbeb] ring-2 ring-[#d97706]/15"
-                            : "border-[#059669] bg-[#ecfdf5] ring-2 ring-[#059669]/15"
-                        : health.label === "Ghost"
-                          ? "border-[#fecaca] bg-[#fef2f2]/80 hover:border-[#ef4444]"
-                          : health.label === "Slow"
-                            ? "border-[#fde68a] bg-[#fffbeb]/80 hover:border-[#f59e0b]"
-                            : "border-[#a7f3d0] bg-[#ecfdf5]/75 hover:border-[#10b981]"
+                            ? "border-[#d97706] bg-[#fffbeb]"
+                            : "border-[#059669] bg-[#ecfdf5]"
+                        : "border-[#e5e5e0] bg-white hover:border-[#cbd5e1]"
                     }`}
                   >
                     <div className="flex w-full items-center justify-between">
@@ -1483,12 +1508,12 @@ export function ProjectDetail({
                         Activity
                       </span>
                       <span
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-lg bg-white shadow-xs ${
+                        className={`inline-flex h-6 w-6 items-center justify-center rounded-lg ${
                           health.label === "Ghost"
-                            ? "text-[#b91c1c]"
+                            ? "bg-[#fef2f2] text-[#b91c1c]"
                             : health.label === "Slow"
-                              ? "text-[#b45309]"
-                              : "text-[#047857]"
+                              ? "bg-[#fffbeb] text-[#b45309]"
+                              : "bg-[#ecfdf5] text-[#047857]"
                         }`}
                       >
                         <Activity className="h-3.5 w-3.5" />
@@ -1787,31 +1812,31 @@ export function ProjectDetail({
               )}
 
               {project.status === "COMPLETED" &&
-                (project.githubUrl || project.demoUrl || (project.gallery?.length ?? 0) > 0) && (
+                (safeGithubUrl || safeDemoUrl || safeGallery.length > 0) && (
                   <section className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-[#fafbfc] p-6">
                     <h2 className="flex items-center gap-2 text-[16px] font-semibold text-[#111113]">
                       <LayoutTemplate className="h-4 w-4 text-[#1d4ed8]" />
                       Project showcase
                     </h2>
                     <div className="flex flex-wrap gap-3">
-                      {project.githubUrl && (
+                      {safeGithubUrl && (
                         <Button asChild variant="outline" size="sm" className="gap-2 bg-white">
-                          <a href={project.githubUrl} target="_blank" rel="noopener noreferrer">
+                          <a href={safeGithubUrl} target="_blank" rel="noopener noreferrer">
                             <Code className="h-4 w-4" /> Source code
                           </a>
                         </Button>
                       )}
-                      {project.demoUrl && (
+                      {safeDemoUrl && (
                         <Button asChild size="sm" className="gap-2 bg-[#1d4ed8] text-white">
-                          <a href={project.demoUrl} target="_blank" rel="noopener noreferrer">
+                          <a href={safeDemoUrl} target="_blank" rel="noopener noreferrer">
                             <ExternalLink className="h-4 w-4" /> Live demo
                           </a>
                         </Button>
                       )}
                     </div>
-                    {project.gallery && project.gallery.length > 0 && (
+                    {safeGallery.length > 0 && (
                       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                        {project.gallery.map((img, idx) => (
+                        {safeGallery.map((img, idx) => (
                           <img
                             key={idx}
                             src={img}
@@ -1824,21 +1849,21 @@ export function ProjectDetail({
                   </section>
                 )}
 
-              {/* Problem Statement — Highlighted Interactive Spotlight */}
+              {/* Problem Statement — Clean Spotlight Tile */}
               <section
                 id="section-problem"
-                className="scroll-mt-24 overflow-hidden rounded-2xl border border-[#93c5fd] bg-white shadow-[0_14px_38px_-22px_rgba(29,78,216,0.35)]"
+                className="scroll-mt-24 overflow-hidden rounded-2xl border border-[#bfdbfe] bg-white"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dbeafe] bg-gradient-to-r from-[#eff6ff] via-[#f5f9ff] to-white px-6 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dbeafe] bg-[#eff6ff]/70 px-6 py-4">
                   <div className="inline-flex items-center gap-2.5">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#1d4ed8] text-white shadow-xs">
-                      <Target className="h-4.5 w-4.5" />
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#1d4ed8] text-white">
+                      <Target className="h-4 w-4" />
                     </span>
                     <div>
                       <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#1d4ed8]">
                         Why this project exists
                       </p>
-                      <h2 className="text-[17px] font-semibold leading-tight text-[#111113]">
+                      <h2 className="text-[16px] font-semibold leading-tight text-[#111113]">
                         Problem statement
                       </h2>
                     </div>
@@ -1859,15 +1884,6 @@ export function ProjectDetail({
                       )}
                       {copiedBrief ? "Copied" : "Copy brief"}
                     </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => scrollToSection("section-share")}
-                      className="h-8 gap-1.5 rounded-full border-[#bfdbfe] bg-white px-3 text-[12px] text-[#1e3a8a] hover:bg-[#eff6ff]"
-                    >
-                      <Share2 className="h-3.5 w-3.5" /> Share
-                    </Button>
                     {canApply && (
                       <Button
                         type="button"
@@ -1882,73 +1898,44 @@ export function ProjectDetail({
                 </div>
 
                 <div className="border-l-4 border-[#1d4ed8] px-6 py-5">
-                  <div className="max-w-[70ch] space-y-2 text-[15.5px] leading-[1.72] text-[#1e293b] [&_a]:text-[#1d4ed8] [&_a]:underline [&_ol]:ml-5 [&_ol]:list-decimal [&_ul]:ml-5 [&_ul]:list-disc">
+                  <div className="max-w-[70ch] space-y-2 text-[15px] leading-[1.72] text-[#1e293b] [&_a]:text-[#1d4ed8] [&_a]:underline [&_ol]:ml-5 [&_ol]:list-decimal [&_ul]:ml-5 [&_ul]:list-disc">
                     <ReactMarkdown>{project.problemStatement}</ReactMarkdown>
                   </div>
                 </div>
               </section>
 
-              {/* About this project — Interactive Expandable Tile */}
+              {/* About this project — Always Full Text */}
               <section
                 id="section-about"
-                className="scroll-mt-24 flex flex-col gap-3 rounded-2xl border border-[#e5e5e0] bg-white p-6 transition-colors hover:border-[#cbd5e1]"
+                className="scroll-mt-24 flex flex-col gap-4 rounded-2xl border border-[#e5e5e0] bg-white p-6"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-2.5">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#f4f4f0] text-[#111113]">
-                      <FileText className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#64748b]">
-                        Overview
-                      </p>
-                      <h2 className="text-[16px] font-semibold leading-tight text-[#111113]">
-                        About this project
-                      </h2>
-                    </div>
+                <div className="inline-flex items-center gap-2.5">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#f4f4f0] text-[#111113]">
+                    <FileText className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#64748b]">
+                      Overview
+                    </p>
+                    <h2 className="text-[16px] font-semibold leading-tight text-[#111113]">
+                      About this project
+                    </h2>
                   </div>
-                  {isLongAbout && (
-                    <button
-                      type="button"
-                      onClick={() => setAboutExpanded((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#f4f4f0] px-3 py-1 text-[12px] font-medium text-[#334155] transition-colors hover:bg-[#e5e5e0]"
-                    >
-                      {aboutExpanded ? (
-                        <>
-                          Show less <ChevronUp className="h-3.5 w-3.5" />
-                        </>
-                      ) : (
-                        <>
-                          Read more <ChevronDown className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </button>
-                  )}
                 </div>
-                <div
-                  className={`relative max-w-[70ch] space-y-2 text-[14.5px] leading-[1.7] text-[#475569] [&_a]:text-[#1d4ed8] [&_a]:underline [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:font-semibold [&_ol]:ml-5 [&_ol]:list-decimal [&_ul]:ml-5 [&_ul]:list-disc ${
-                    isLongAbout && !aboutExpanded ? "max-h-40 overflow-hidden" : ""
-                  }`}
-                >
+                <div className="max-w-[70ch] space-y-2 text-[14.5px] leading-[1.72] text-[#475569] [&_a]:text-[#1d4ed8] [&_a]:underline [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:font-semibold [&_ol]:ml-5 [&_ol]:list-decimal [&_ul]:ml-5 [&_ul]:list-disc">
                   <ReactMarkdown>{project.description}</ReactMarkdown>
-                  {isLongAbout && !aboutExpanded && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white to-transparent"
-                    />
-                  )}
                 </div>
               </section>
 
-              {/* Skills Needed — Interactive Skill Explorer Tile */}
+              {/* Skills Needed — Clean 1px Emerald Border */}
               {project.requiredSkills.length > 0 && (
                 <section
                   id="section-skills"
-                  className="scroll-mt-24 overflow-hidden rounded-2xl border border-[#6ee7b7] bg-white shadow-[0_12px_32px_-22px_rgba(5,150,105,0.45)]"
+                  className="scroll-mt-24 overflow-hidden rounded-2xl border border-[#a7f3d0] bg-white"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#d1fae5] bg-gradient-to-r from-[#ecfdf5] via-[#f0fdf4] to-white px-6 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#d1fae5] bg-[#ecfdf5]/70 px-6 py-4">
                     <div className="inline-flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#047857] text-white shadow-xs">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#047857] text-white">
                         <Wrench className="h-4 w-4" />
                       </span>
                       <div>
@@ -1961,7 +1948,8 @@ export function ProjectDetail({
                       </div>
                     </div>
                     <span className="rounded-full border border-[#a7f3d0] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#047857] tabular">
-                      {project.requiredSkills.length} {project.requiredSkills.length === 1 ? "skill" : "skills"}
+                      {project.requiredSkills.length}{" "}
+                      {project.requiredSkills.length === 1 ? "skill" : "skills"}
                     </span>
                   </div>
                   <div className="space-y-3 border-l-4 border-[#10b981] px-6 py-5">
@@ -1973,10 +1961,10 @@ export function ProjectDetail({
                             key={skill}
                             href={`/projects?search=${encodeURIComponent(skill)}`}
                             title={`Explore other projects needing ${skill}`}
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-all hover:-translate-y-0.5 hover:shadow-xs ${
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[13px] font-medium transition-colors ${
                               matches
-                                ? "border-[#10b981] bg-[#047857] text-white hover:bg-[#065f46]"
-                                : "border-[#a7f3d0] bg-[#ecfdf5]/70 text-[#065f46] hover:border-[#047857] hover:bg-[#d1fae5]"
+                                ? "border-[#047857] bg-[#047857] text-white hover:bg-[#065f46]"
+                                : "border-[#a7f3d0] bg-[#ecfdf5]/60 text-[#065f46] hover:border-[#047857] hover:bg-[#d1fae5]"
                             }`}
                           >
                             {matches && <Check className="h-3.5 w-3.5" />}
@@ -2129,8 +2117,8 @@ export function ProjectDetail({
                 </section>
               )}
 
-              {/* Links & Resources Tile (visible in all statuses, including while building) */}
-              {(hasAnyResources || isOwner) && (
+              {/* Links & Resources Tile (only shown when data exists) */}
+              {hasAnyResources && (
                 <section
                   id="section-resources"
                   className="scroll-mt-24 space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6"
@@ -2150,106 +2138,97 @@ export function ProjectDetail({
                       </div>
                     </div>
                     {isOwner && (
-                      <Button
+                      <button
                         type="button"
-                        variant="outline"
-                        size="sm"
                         onClick={() => openConfigureModal("links")}
-                        className="h-7 gap-1 rounded-full px-3 text-[11.5px]"
+                        className="text-[12px] font-medium text-[#1d4ed8] hover:underline"
                       >
-                        <Pencil className="h-3 w-3" />
-                        {hasAnyResources ? "Manage links" : "Add links"}
-                      </Button>
+                        Manage
+                      </button>
                     )}
                   </div>
 
-                  {hasAnyResources ? (
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {safeGithubUrl && (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {safeGithubUrl && (
+                      <a
+                        href={safeGithubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3 transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e5e0] bg-white text-[#111113]">
+                            <Code className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13.5px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
+                              GitHub Repository
+                            </p>
+                            <p className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[#64748b]">
+                              Repository
+                            </p>
+                          </div>
+                        </div>
+                        <ArrowUpRight className="h-4 w-4 shrink-0 text-[#64748b] transition-colors group-hover:text-[#1d4ed8]" />
+                      </a>
+                    )}
+                    {safeDemoUrl && (
+                      <a
+                        href={safeDemoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3 transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e5e0] bg-white text-[#1d4ed8]">
+                            <Globe className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13.5px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
+                              Live Demo
+                            </p>
+                            <p className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[#64748b]">
+                              Demo
+                            </p>
+                          </div>
+                        </div>
+                        <ArrowUpRight className="h-4 w-4 shrink-0 text-[#64748b] transition-colors group-hover:text-[#1d4ed8]" />
+                      </a>
+                    )}
+                    {safeResources.map((res) => {
+                      const Icon = getResourceIcon(res.kind);
+                      const kindLabel = RESOURCE_KIND_LABELS[res.kind || "OTHER"];
+                      return (
                         <a
-                          href={safeGithubUrl}
+                          key={res.id}
+                          href={res.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3 transition-colors hover:border-[#1d4ed8]/45 hover:bg-[#eff6ff]/40"
+                          className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3 transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/40"
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#111113] shadow-xs">
-                              <Code className="h-4 w-4" />
+                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e5e0] bg-white text-[#111113]">
+                              <Icon className="h-4 w-4" />
                             </span>
                             <div className="min-w-0">
                               <p className="truncate text-[13.5px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
-                                GitHub Repository
+                                {res.label}
                               </p>
                               <p className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[#64748b]">
-                                Repository
+                                {kindLabel}
                               </p>
                             </div>
                           </div>
                           <ArrowUpRight className="h-4 w-4 shrink-0 text-[#64748b] transition-colors group-hover:text-[#1d4ed8]" />
                         </a>
-                      )}
-                      {safeDemoUrl && (
-                        <a
-                          href={safeDemoUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3 transition-colors hover:border-[#1d4ed8]/45 hover:bg-[#eff6ff]/40"
-                        >
-                          <div className="flex min-w-0 items-center gap-3">
-                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#1d4ed8] shadow-xs">
-                              <Globe className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-[13.5px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
-                                Live Demo
-                              </p>
-                              <p className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[#64748b]">
-                                Demo
-                              </p>
-                            </div>
-                          </div>
-                          <ArrowUpRight className="h-4 w-4 shrink-0 text-[#64748b] transition-colors group-hover:text-[#1d4ed8]" />
-                        </a>
-                      )}
-                      {safeResources.map((res) => {
-                        const Icon = getResourceIcon(res.kind);
-                        const kindLabel = RESOURCE_KIND_LABELS[res.kind || "OTHER"];
-                        return (
-                          <a
-                            key={res.id}
-                            href={res.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3 transition-colors hover:border-[#1d4ed8]/45 hover:bg-[#eff6ff]/40"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#111113] shadow-xs">
-                                <Icon className="h-4 w-4" />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="truncate text-[13.5px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
-                                  {res.label}
-                                </p>
-                                <p className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[#64748b]">
-                                  {kindLabel}
-                                </p>
-                              </div>
-                            </div>
-                            <ArrowUpRight className="h-4 w-4 shrink-0 text-[#64748b] transition-colors group-hover:text-[#1d4ed8]" />
-                          </a>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-[13px] text-[#64748b]">
-                      Share your repo, Figma, docs, or live preview so applicants can explore before joining.
-                    </p>
-                  )}
+                      );
+                    })}
+                  </div>
                 </section>
               )}
 
-              {/* Build Log / Progress Updates Timeline */}
-              {(updates.length > 0 || isOwner) && (
+              {/* Build Log / Progress Updates Timeline (only shown when data exists) */}
+              {updates.length > 0 && (
                 <section
                   id="section-updates"
                   className="scroll-mt-24 space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-6"
@@ -2269,68 +2248,40 @@ export function ProjectDetail({
                       </div>
                     </div>
                     {isOwner && (
-                      <Button
+                      <button
                         type="button"
-                        size="sm"
-                        onClick={() => setUpdateModalOpen(true)}
-                        className="h-8 gap-1.5 rounded-full bg-[#111113] px-3.5 text-[12px] text-white hover:bg-[#1d4ed8]"
+                        onClick={() => setActiveTab("manage")}
+                        className="text-[12px] font-medium text-[#1d4ed8] hover:underline"
                       >
-                        <Plus className="h-3.5 w-3.5" /> Post update
-                      </Button>
+                        Manage
+                      </button>
                     )}
                   </div>
 
-                  {updates.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] px-4 py-6 text-center">
-                      <p className="text-[13px] text-[#56565c]">
-                        No progress updates yet. Posting an update keeps your project active and shows builders real momentum.
-                      </p>
-                    </div>
-                  ) : (
-                    <ol className="relative space-y-4 border-l border-[#e5e5e0] pl-5">
-                      {updates.map((upd) => (
-                        <li key={upd.id} className="relative">
-                          <span
-                            aria-hidden="true"
-                            className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#1d4ed8] ring-1 ring-[#bfdbfe]"
-                          />
-                          <div className="rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-4">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0 space-y-0.5">
-                                <h3 className="text-[14.5px] font-semibold text-[#111113]">
-                                  {upd.title}
-                                </h3>
-                                <p className="font-mono text-[11px] text-[#64748b]">
-                                  {upd.authorName} · {formatDate(upd.createdAt)} ·{" "}
-                                  {timeAgo(new Date(upd.createdAt))}
-                                </p>
-                              </div>
-                              {isOwner && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label="Delete update"
-                                  disabled={deletingUpdateId === upd.id}
-                                  onClick={() => handleDeleteUpdate(upd.id)}
-                                  className="h-7 w-7 shrink-0 rounded-full p-0 text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
-                                >
-                                  {deletingUpdateId === upd.id ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  )}
-                                </Button>
-                              )}
-                            </div>
-                            <p className="mt-2.5 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[#334155]">
-                              {upd.body}
+                  <ol className="relative space-y-4 border-l border-[#e5e5e0] pl-5">
+                    {updates.map((upd) => (
+                      <li key={upd.id} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#1d4ed8]"
+                        />
+                        <div className="rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-4">
+                          <div className="min-w-0 space-y-0.5">
+                            <h3 className="text-[14.5px] font-semibold text-[#111113]">
+                              {upd.title}
+                            </h3>
+                            <p className="font-mono text-[11px] text-[#64748b]">
+                              {upd.authorName} · {formatDate(upd.createdAt)} ·{" "}
+                              {timeAgo(new Date(upd.createdAt))}
                             </p>
                           </div>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
+                          <p className="mt-2.5 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[#334155]">
+                            {upd.body}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
                 </section>
               )}
 
@@ -2467,7 +2418,7 @@ export function ProjectDetail({
                             >
                               {app.user?.name}
                             </Link>
-                            {app.user?.githubUrl && (
+                            {app.user?.githubUrl && isSafeHttpUrl(app.user.githubUrl) && (
                               <a
                                 href={app.user.githubUrl}
                                 target="_blank"
@@ -2570,7 +2521,11 @@ export function ProjectDetail({
                           </Button>
                         </>
                       )}
-                      {app.status === "EXPIRED" && project.status !== "CANCELLED" && project.status !== "COMPLETED" && (
+                      {app.status === "EXPIRED" &&
+                        project.status !== "CANCELLED" &&
+                        project.status !== "SUSPENDED" &&
+                        project.status !== "ON_HOLD" &&
+                        project.status !== "COMPLETED" && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -2586,7 +2541,7 @@ export function ProjectDetail({
                           Reopen (14d)
                         </Button>
                       )}
-                      {app.resumeUrl && (
+                      {app.resumeUrl && isSafeMediaOrHttpUrl(app.resumeUrl, "resume") && (
                         <Button variant="ghost" size="sm" asChild className="ml-auto gap-1.5">
                           <a href={app.resumeUrl} target="_blank" rel="noopener noreferrer">
                             <ExternalLink className="h-3.5 w-3.5" /> Resume
@@ -2770,11 +2725,447 @@ export function ProjectDetail({
               )}
             </div>
           )}
+          {/* MANAGE TAB (OWNER) */}
+          {isOwner && activeTab === "manage" && (
+            <div className="space-y-5">
+              {/* Project Status Controls */}
+              <section className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-[#111113]">
+                      Project status controls
+                    </h2>
+                    <p className="text-[12.5px] text-[#64748b]">
+                      Pause, suspend, complete, archive, or reactivate this project anytime.
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
+                      STATUS_BADGE[project.status] || "bg-[#f1f5f9] text-[#334155] border-[#cbd5e1]"
+                    }`}
+                  >
+                    {project.status.replace("_", " ")}
+                  </span>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {(project.status === "ON_HOLD" ||
+                    project.status === "SUSPENDED" ||
+                    project.status === "CANCELLED") && (
+                    <button
+                      type="button"
+                      disabled={restoring || updatingStatus !== null}
+                      onClick={handleRestoreProject}
+                      className="flex flex-col items-start gap-1 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3.5 text-left transition-colors hover:border-[#1d4ed8] disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#1d4ed8]">
+                        {restoring ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-4 w-4" />
+                        )}
+                        Reactivate / Open
+                      </span>
+                      <span className="text-[12px] leading-snug text-[#1e3a8a]/80">
+                        Reopen recruiting and reset the 30-day activity clock.
+                      </span>
+                    </button>
+                  )}
+
+                  {project.status !== "ACTIVE" && (
+                    <button
+                      type="button"
+                      disabled={updatingStatus !== null || restoring}
+                      onClick={() => handleQuickStatusChange("ACTIVE")}
+                      className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3.5 text-left transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/60 disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#111113]">
+                        {updatingStatus === "ACTIVE" ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-[#1d4ed8]" />
+                        ) : (
+                          <Hammer className="h-4 w-4 text-[#1d4ed8]" />
+                        )}
+                        Mark building
+                      </span>
+                      <span className="text-[12px] leading-snug text-[#64748b]">
+                        Move from recruiting into active development.
+                      </span>
+                    </button>
+                  )}
+
+                  {project.status !== "ON_HOLD" && (
+                    <button
+                      type="button"
+                      disabled={updatingStatus !== null || restoring}
+                      onClick={() =>
+                        handleQuickStatusChange(
+                          "ON_HOLD",
+                          "Put this project on hold? Recruiting will pause until you reactivate it."
+                        )
+                      }
+                      className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3.5 text-left transition-colors hover:border-[#fde68a] hover:bg-[#fffbeb] disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#92400e]">
+                        {updatingStatus === "ON_HOLD" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <PauseCircle className="h-4 w-4" />
+                        )}
+                        Put on hold
+                      </span>
+                      <span className="text-[12px] leading-snug text-[#64748b]">
+                        Temporarily pause recruiting without archiving.
+                      </span>
+                    </button>
+                  )}
+
+                  {project.status !== "SUSPENDED" && (
+                    <button
+                      type="button"
+                      disabled={updatingStatus !== null || restoring}
+                      onClick={() =>
+                        handleQuickStatusChange(
+                          "SUSPENDED",
+                          "Suspend this project? It will be marked as suspended until reactivated."
+                        )
+                      }
+                      className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3.5 text-left transition-colors hover:border-[#fecdd3] hover:bg-[#fff1f2] disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#be123c]">
+                        {updatingStatus === "SUSPENDED" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Ban className="h-4 w-4" />
+                        )}
+                        Suspend
+                      </span>
+                      <span className="text-[12px] leading-snug text-[#64748b]">
+                        Halt activity and flag this project as suspended.
+                      </span>
+                    </button>
+                  )}
+
+                  {project.status !== "COMPLETED" && (
+                    <button
+                      type="button"
+                      disabled={updatingStatus !== null || restoring}
+                      onClick={() =>
+                        handleQuickStatusChange(
+                          "COMPLETED",
+                          "Mark this project as completed? Team members will receive completion points."
+                        )
+                      }
+                      className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3.5 text-left transition-colors hover:border-[#a7f3d0] hover:bg-[#ecfdf5] disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#047857]">
+                        {updatingStatus === "COMPLETED" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" />
+                        )}
+                        Mark completed
+                      </span>
+                      <span className="text-[12px] leading-snug text-[#64748b]">
+                        Ship the project and award team completion points.
+                      </span>
+                    </button>
+                  )}
+
+                  {project.status !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      disabled={updatingStatus !== null || restoring}
+                      onClick={() =>
+                        handleQuickStatusChange(
+                          "CANCELLED",
+                          "Archive this project? It will be hidden from open listings until reactivated."
+                        )
+                      }
+                      className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3.5 text-left transition-colors hover:border-[#fecaca] hover:bg-[#fef2f2] disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#991b1b]">
+                        {updatingStatus === "CANCELLED" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Archive className="h-4 w-4" />
+                        )}
+                        Archive
+                      </span>
+                      <span className="text-[12px] leading-snug text-[#64748b]">
+                        Hide from open listings while keeping data safe.
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {/* Optional Sections Editor */}
+              <section className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-[#111113]">
+                      Optional sections editor
+                    </h2>
+                    <p className="text-[12.5px] text-[#64748b]">
+                      Configure roles, commitment expectations, workspace links, and screening questions.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openConfigureModal("roles")}
+                    className="h-9 gap-1.5 rounded-full border-[#e5e5e0] bg-[#fafaf8] px-4 text-[12.5px] font-medium text-[#111113] hover:border-[#1d4ed8]/45 hover:bg-[#eff6ff] hover:text-[#1d4ed8]"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Configure details
+                  </Button>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  <button
+                    type="button"
+                    onClick={() => openConfigureModal("roles")}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3 text-left transition-colors hover:border-[#bfdbfe] hover:bg-white"
+                  >
+                    <span className="text-[12.5px] font-semibold text-[#111113]">Open roles</span>
+                    <span className="font-mono text-[11px] text-[#64748b] tabular">
+                      {openRoles.length} configured
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openConfigureModal("commitment")}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3 text-left transition-colors hover:border-[#bfdbfe] hover:bg-white"
+                  >
+                    <span className="text-[12.5px] font-semibold text-[#111113]">Commitment</span>
+                    <span className="font-mono text-[11px] text-[#64748b]">
+                      {hasCommitment ? "Set" : "Not set"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openConfigureModal("links")}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3 text-left transition-colors hover:border-[#bfdbfe] hover:bg-white"
+                  >
+                    <span className="text-[12.5px] font-semibold text-[#111113]">Links</span>
+                    <span className="font-mono text-[11px] text-[#64748b] tabular">
+                      {(safeGithubUrl ? 1 : 0) + (safeDemoUrl ? 1 : 0) + safeResources.length} added
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openConfigureModal("questions")}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-3 text-left transition-colors hover:border-[#bfdbfe] hover:bg-white"
+                  >
+                    <span className="text-[12.5px] font-semibold text-[#111113]">Screening</span>
+                    <span className="font-mono text-[11px] text-[#64748b] tabular">
+                      {screeningQuestions.length} / 3 questions
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              {/* Links & Resources Quick Preview & Edit */}
+              <section className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Link2 className="h-4 w-4 text-[#1d4ed8]" />
+                    <h2 className="text-[15px] font-semibold text-[#111113]">
+                      Links &amp; resources
+                    </h2>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openConfigureModal("links")}
+                    className="h-8 gap-1.5 rounded-full px-3.5 text-[12px]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    {hasAnyResources ? "Edit links" : "Add links"}
+                  </Button>
+                </div>
+
+                {hasAnyResources ? (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {safeGithubUrl && (
+                      <a
+                        href={safeGithubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-3.5 py-2.5 transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Code className="h-4 w-4 shrink-0 text-[#111113]" />
+                          <span className="truncate text-[13px] font-medium text-[#111113] group-hover:text-[#1d4ed8]">
+                            GitHub Repository
+                          </span>
+                        </div>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#64748b] group-hover:text-[#1d4ed8]" />
+                      </a>
+                    )}
+                    {safeDemoUrl && (
+                      <a
+                        href={safeDemoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-3.5 py-2.5 transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Globe className="h-4 w-4 shrink-0 text-[#1d4ed8]" />
+                          <span className="truncate text-[13px] font-medium text-[#111113] group-hover:text-[#1d4ed8]">
+                            Live Demo
+                          </span>
+                        </div>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#64748b] group-hover:text-[#1d4ed8]" />
+                      </a>
+                    )}
+                    {safeResources.map((res) => {
+                      const Icon = getResourceIcon(res.kind);
+                      return (
+                        <a
+                          key={`manage-${res.id}`}
+                          href={res.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-center justify-between gap-3 rounded-xl border border-[#e5e5e0] bg-[#fafaf8] px-3.5 py-2.5 transition-colors hover:border-[#bfdbfe] hover:bg-[#eff6ff]/40"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <Icon className="h-4 w-4 shrink-0 text-[#111113]" />
+                            <span className="truncate text-[13px] font-medium text-[#111113] group-hover:text-[#1d4ed8]">
+                              {res.label}
+                            </span>
+                          </div>
+                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#64748b] group-hover:text-[#1d4ed8]" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] px-4 py-4 text-[13px] text-[#64748b]">
+                    No workspace links yet. Add your repository, Figma, docs, or live preview so applicants can explore before joining.
+                  </p>
+                )}
+              </section>
+
+              {/* Progress Updates / Build Log Panel */}
+              <section className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-[#1d4ed8]" />
+                    <h2 className="text-[15px] font-semibold text-[#111113]">
+                      Progress updates / build log
+                    </h2>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setUpdateModalOpen(true)}
+                    className="h-8 gap-1.5 rounded-full bg-[#111113] px-3.5 text-[12px] text-white hover:bg-[#1d4ed8]"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Post update
+                  </Button>
+                </div>
+
+                {updates.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] px-4 py-5 text-center text-[13px] text-[#64748b]">
+                    No progress updates yet. Posting an update resets your 30-day inactivity clock and appears on Overview.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {updates.map((upd) => (
+                      <div
+                        key={`manage-upd-${upd.id}`}
+                        className="rounded-xl border border-[#e5e5e0] bg-[#fafaf8] p-4"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-0.5">
+                            <h3 className="text-[14px] font-semibold text-[#111113]">
+                              {upd.title}
+                            </h3>
+                            <p className="font-mono text-[11px] text-[#64748b]">
+                              {upd.authorName} · {formatDate(upd.createdAt)} ·{" "}
+                              {timeAgo(new Date(upd.createdAt))}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Delete update"
+                            disabled={deletingUpdateId === upd.id}
+                            onClick={() => handleDeleteUpdate(upd.id)}
+                            className="h-7 w-7 shrink-0 rounded-full p-0 text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
+                          >
+                            {deletingUpdateId === upd.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </div>
+                        <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-[#334155]">
+                          {upd.body}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Private Invite Pass (if private) */}
+              {project.inviteCode && (
+                <section className="space-y-3 rounded-2xl border border-[#e5e5e0] bg-[#0f172a] p-5 text-white">
+                  <div className="flex items-center justify-between text-[12px] text-[#cbd5e1]">
+                    <span className="font-semibold text-white">Private invite pass</span>
+                    <span>
+                      {openSeats > 0
+                        ? `${openSeats} seat${openSeats === 1 ? "" : "s"} left`
+                        : "Full"}
+                    </span>
+                  </div>
+                  <p className="break-all rounded-lg bg-white/10 px-3 py-2 font-mono text-[11px] text-[#dbeafe]">
+                    /invite/{project.inviteCode}
+                  </p>
+                  <Button
+                    size="sm"
+                    onClick={copyInviteUrl}
+                    className="gap-1.5 rounded-full bg-[#2563eb] px-4 text-white hover:bg-[#3b82f6]"
+                  >
+                    {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedLink ? "Copied link" : "Copy invite link"}
+                  </Button>
+                </section>
+              )}
+
+              {/* Project Settings Link */}
+              <Link
+                href={`/projects/${project.id}/settings`}
+                className="flex items-center justify-between gap-4 rounded-2xl border border-[#e5e5e0] bg-white p-5 transition-colors hover:border-[#cbd5e1] hover:bg-[#fafaf8]"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#e5e5e0] bg-[#fafaf8] text-[#111113]">
+                    <Settings className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2 className="text-[14.5px] font-semibold text-[#111113]">
+                      Project settings
+                    </h2>
+                    <p className="text-[12.5px] text-[#64748b]">
+                      Edit title, full description, problem statement, deadline, privacy, GitHub webhook, or delete.
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-[#64748b]" />
+              </Link>
+            </div>
+          )}
         </div>
 
-        {/* Sticky Right Sidebar */}
+        {/* Sticky Right Sidebar — Calm 3 Cards Max */}
         <aside className="space-y-4 lg:sticky lg:top-[90px] lg:self-start">
-          {/* Team Capacity & Roster */}
+          {/* 1. Team Capacity & Roster */}
           <div className="space-y-4 rounded-2xl border border-[#e5e5e0] bg-white p-5">
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[14px]">
@@ -2797,7 +3188,7 @@ export function ProjectDetail({
                 <Link
                   key={m.id}
                   href={`/profile/${m.user.id}`}
-                  className="flex items-center gap-3 rounded-xl p-1.5 -mx-1.5 transition-colors hover:bg-[#f8fafc]"
+                  className="-mx-1.5 flex items-center gap-3 rounded-xl p-1.5 transition-colors hover:bg-[#f8fafc]"
                 >
                   <Avatar className="h-8 w-8 border border-[#e5e5e0]">
                     <AvatarImage src={m.user.avatar || ""} alt={m.user.name} />
@@ -2808,166 +3199,49 @@ export function ProjectDetail({
                       {m.user.name}
                     </p>
                     <p className="text-[11px] text-[#64748b]">
-                      {m.role === "admin" ? "Owner" : "Member"}
+                      {m.role === "admin" && m.user.id === project.owner.id ? "Owner" : "Member"}
                     </p>
                   </div>
                 </Link>
               ))}
             </div>
-            {isMember && (
-              <Button
-                size="sm"
-                variant="outline"
-                asChild
-                className="w-full gap-1.5 rounded-full"
-              >
-                <Link href={`/team/${project.id}`}>
-                  <MessageSquare className="h-3.5 w-3.5" /> Open team room
-                </Link>
-              </Button>
-            )}
           </div>
 
-          {/* Activity Status */}
-          <div className="space-y-2 rounded-2xl border border-[#e5e5e0] bg-[#fafbfc] p-5">
-            <h2 className="text-[13px] font-semibold text-[#111113]">Activity</h2>
-            <div className="flex items-center gap-2 text-[13px] text-[#334155]">
-              <span className={`h-2 w-2 rounded-full ${health.color}`} />
-              <span>{health.label}</span>
+          {/* 2. Share This Project */}
+          {!project.isPrivate && (
+            <div id="section-share" className="scroll-mt-24">
+              <ShareProjectBar
+                compact
+                projectId={project.id}
+                title={project.title}
+                problemStatement={project.problemStatement}
+                domain={project.domain}
+                builderName={project.owner.name}
+                openSeats={openSeats}
+                teamSizeMax={project.teamSizeMax}
+                skills={project.requiredSkills}
+              />
             </div>
-            {project.owner.lastLoginAt && (
-              <p className="text-[12px] text-[#64748b]">
-                Owner active {timeAgo(new Date(project.owner.lastLoginAt))}
-              </p>
-            )}
-          </div>
+          )}
 
-          {/* Share This Project */}
-          <div id="section-share" className="scroll-mt-24">
-            <ShareProjectBar
-              compact
-              projectId={project.id}
-              title={project.title}
-              problemStatement={project.problemStatement}
-              domain={project.domain}
-              builderName={project.owner.name}
-              openSeats={openSeats}
-              teamSizeMax={project.teamSizeMax}
-              skills={project.requiredSkills}
-            />
-          </div>
-
-          {/* Owner Configure Extras */}
+          {/* 3. Admin Shortcut (Owner Only) */}
           {isOwner && (
-            <div className="space-y-2.5 rounded-2xl border border-[#e5e5e0] bg-white p-5">
-              <h2 className="text-[13px] font-semibold text-[#111113]">Optional sections</h2>
-              <p className="text-[12px] leading-relaxed text-[#64748b]">
-                Add open roles, commitment expectations, workspace links, or screening questions.
-              </p>
-              <Button
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#e5e5e0] bg-[#fafaf8] px-4 py-3">
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => openConfigureModal("roles")}
-                className="h-9 w-full justify-center gap-1.5 rounded-full border-[#e5e5e0] bg-[#fafaf8] text-[12.5px] font-medium text-[#111113] hover:border-[#1d4ed8]/45 hover:bg-[#eff6ff] hover:text-[#1d4ed8]"
+                onClick={() => setActiveTab("manage")}
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#111113] transition-colors hover:text-[#1d4ed8]"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Configure details
-              </Button>
-            </div>
-          )}
-
-          {/* Owner Quick Status Controls */}
-          {isOwner && project.status !== "CANCELLED" && (
-            <div className="space-y-2.5 rounded-2xl border border-[#e5e5e0] bg-white p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[13px] font-semibold text-[#111113]">Quick status</h2>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748b]">
-                  {project.status}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                {project.status !== "ACTIVE" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={updatingStatus !== null}
-                    onClick={() => handleQuickStatusChange("ACTIVE")}
-                    className="h-8 w-full justify-start gap-2 rounded-xl border-[#e5e5e0] bg-[#fafaf8] text-[12px] font-medium text-[#111113] hover:border-[#1d4ed8]/40 hover:bg-[#eff6ff] hover:text-[#1d4ed8]"
-                  >
-                    {updatingStatus === "ACTIVE" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Hammer className="h-3.5 w-3.5" />
-                    )}
-                    Mark building
-                  </Button>
-                )}
-                {project.status !== "COMPLETED" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={updatingStatus !== null}
-                    onClick={() =>
-                      handleQuickStatusChange(
-                        "COMPLETED",
-                        "Mark this project as completed? Team members will receive completion points."
-                      )
-                    }
-                    className="h-8 w-full justify-start gap-2 rounded-xl border-[#e5e5e0] bg-[#fafaf8] text-[12px] font-medium text-[#111113] hover:border-[#a7f3d0] hover:bg-[#ecfdf5] hover:text-[#047857]"
-                  >
-                    {updatingStatus === "COMPLETED" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    )}
-                    Mark completed
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={updatingStatus !== null}
-                  onClick={() =>
-                    handleQuickStatusChange(
-                      "CANCELLED",
-                      "Archive this project? It will be hidden from open listings until restored."
-                    )
-                  }
-                  className="h-8 w-full justify-start gap-2 rounded-xl border-[#e5e5e0] bg-[#fafaf8] text-[12px] font-medium text-[#7f1d1d] hover:border-[#fecaca] hover:bg-[#fef2f2] hover:text-[#b91c1c]"
-                >
-                  {updatingStatus === "CANCELLED" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Archive className="h-3.5 w-3.5" />
-                  )}
-                  Archive
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Private Invite Pass (Owner Only) */}
-          {project.inviteCode && isOwner && (
-            <div className="space-y-3 rounded-2xl bg-[#0f172a] p-5 text-white">
-              <div className="flex items-center justify-between text-[12px] text-[#cbd5e1]">
-                <span className="font-semibold text-white">Private invite pass</span>
-                <span>{openSeats > 0 ? `${openSeats} seat${openSeats === 1 ? "" : "s"} left` : "Full"}</span>
-              </div>
-              <p className="break-all rounded-lg bg-white/10 px-3 py-2 font-mono text-[11px] text-[#dbeafe]">
-                /invite/{project.inviteCode}
-              </p>
-              <Button
-                size="sm"
-                onClick={copyInviteUrl}
-                className="w-full gap-1.5 rounded-full bg-[#2563eb] text-white hover:bg-[#3b82f6]"
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#1d4ed8]" />
+                {activeTab === "manage" ? "Managing project" : "Manage project"}
+              </button>
+              <Link
+                href={`/projects/${project.id}/settings`}
+                className="inline-flex items-center gap-1 rounded-full border border-[#e5e5e0] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#56565c] transition-colors hover:border-[#cbd5e1] hover:text-[#111113]"
               >
-                {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedLink ? "Copied link" : "Copy invite link"}
-              </Button>
+                <Settings className="h-3 w-3" />
+                Settings
+              </Link>
             </div>
           )}
         </aside>

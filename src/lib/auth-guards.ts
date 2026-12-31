@@ -10,7 +10,7 @@ export function safeTimingEqual(a: string, b: string): boolean {
 }
 
 export function isCronAuthorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return false;
   const authHeader = req.headers.get("authorization") || "";
   return safeTimingEqual(authHeader, `Bearer ${secret}`);
@@ -18,6 +18,19 @@ export function isCronAuthorized(req: Request): boolean {
 
 export function isValidObjectId(id: string | null | undefined): id is string {
   return typeof id === "string" && mongoose.isValidObjectId(id);
+}
+
+export function sameObjectId(
+  a: string | mongoose.Types.ObjectId | null | undefined,
+  b: string | mongoose.Types.ObjectId | null | undefined
+): boolean {
+  if (!a || !b) return false;
+  const strA = typeof a === "string" ? a : a.toString();
+  const strB = typeof b === "string" ? b : b.toString();
+  if (!mongoose.isValidObjectId(strA) || !mongoose.isValidObjectId(strB)) {
+    return false;
+  }
+  return new mongoose.Types.ObjectId(strA).equals(new mongoose.Types.ObjectId(strB));
 }
 
 export async function getActiveTeamMembership(userId: string, projectId: string) {

@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { Loader2, ArrowRight, ArrowLeft } from "lucide-react";
+import { isSafeMediaOrHttpUrl } from "@/lib/validation";
 
 interface OnboardingStepsProps {
   user: {
@@ -25,7 +26,7 @@ interface OnboardingStepsProps {
 
 const ALL_SKILLS = [
   "React", "TypeScript", "Python", "Node.js", "UI/UX Design",
-  "PostgreSQL", "Docker", "Machine Learning", "Mobile Dev", "Solidity",
+  "MongoDB", "PostgreSQL", "Docker", "Machine Learning", "Mobile Dev", "Solidity",
   "Rust", "Go", "AWS", "GraphQL", "Next.js",
 ];
 
@@ -107,28 +108,46 @@ export function OnboardingSteps({ user }: OnboardingStepsProps) {
   async function handleSubmit() {
     setLoading(true);
 
-    const res = await fetch("/api/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    try {
+      const payload: Record<string, unknown> = {
         ...formData,
         name: user.name,
-        avatar: user.avatar,
-        email: user.email,
-      }),
-    });
+      };
+      if (user.avatar && isSafeMediaOrHttpUrl(user.avatar, "avatar")) {
+        payload.avatar = user.avatar;
+      }
 
-    setLoading(false);
+      const res = await fetch("/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
-    if (!res.ok) {
-      const errorData = await res.json();
-      toast({ title: "Error", description: errorData.error, variant: "destructive" });
-      return;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        toast({
+          title: "Error",
+          description:
+            data && typeof data.error === "string"
+              ? data.error
+              : "Failed to save profile.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      toast({ title: "Profile updated!" });
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      toast({
+        title: "Error",
+        description: "Network error while saving profile.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
-
-    toast({ title: "Profile updated!" });
-    router.push("/dashboard");
-    router.refresh();
   }
 
   const renderStep = () => {

@@ -26,6 +26,7 @@ import {
   type CommunityEventFormat,
 } from "@/lib/models";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { isSafeHttpUrl } from "@/lib/validation";
 import { ActivityHeatmap } from "@/components/profile/activity-heatmap";
 import { ProfileSkills } from "@/components/profile/profile-skills";
 import {
@@ -88,6 +89,7 @@ interface LeanProject {
   githubUrl?: string;
   demoUrl?: string;
   gallery?: string[];
+  isPrivate?: boolean;
 }
 
 interface LeanTeamCountAgg {
@@ -194,10 +196,7 @@ const STATUS_META: Record<string, { label: string; className: string }> = {
 function safeExternalUrl(url?: string): string | null {
   if (!url) return null;
   const trimmed = url.trim();
-  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-    return trimmed;
-  }
-  return null;
+  return isSafeHttpUrl(trimmed) ? trimmed : null;
 }
 
 export default async function ProfilePage({
@@ -245,26 +244,54 @@ export default async function ProfilePage({
 
   const memberProjectIds = membershipsRaw.map((m) => m.projectId);
 
-  const allInvolvedProjects = await Project.find({
-    $or: [{ ownerId: user._id }, { _id: { $in: memberProjectIds } }],
-  })
-    .select(
-      "ownerId title description domain status teamSizeMax githubUrl demoUrl gallery"
-    )
-    .sort({ createdAt: -1 })
-    .lean<LeanProject[]>();
+  const [allInvolvedProjects, sessionTeams, sessionOwned] = await Promise.all([
+    Project.find({
+      $or: [{ ownerId: user._id }, { _id: { $in: memberProjectIds } }],
+    })
+      .select(
+        "ownerId title description domain status teamSizeMax githubUrl demoUrl gallery isPrivate"
+      )
+      .sort({ createdAt: -1 })
+      .lean<LeanProject[]>(),
+    !isOwnProfile && sessionUser
+      ? TeamMember.find({
+          userId: sessionUser._id,
+          removedAt: { $exists: false },
+        })
+          .select("projectId")
+          .lean<LeanMembershipRef[]>()
+      : Promise.resolve<LeanMembershipRef[]>([]),
+    !isOwnProfile && sessionUser
+      ? Project.find({ ownerId: sessionUser._id })
+          .select("_id")
+          .lean<LeanProjectIdRef[]>()
+      : Promise.resolve<LeanProjectIdRef[]>([]),
+  ]);
 
-  const portfolioProjects = allInvolvedProjects.filter(
+  const sessionProjectIds = new Set<string>();
+  for (const row of sessionTeams) {
+    sessionProjectIds.add(row.projectId.toString());
+  }
+  for (const row of sessionOwned) {
+    sessionProjectIds.add(row._id.toString());
+  }
+
+  const visibleProjects = allInvolvedProjects.filter(
+    (p) =>
+      !p.isPrivate || isOwnProfile || sessionProjectIds.has(p._id.toString())
+  );
+
+  const portfolioProjects = visibleProjects.filter(
     (p) => p.status === "COMPLETED"
   );
-  const activeOwned = allInvolvedProjects.filter(
+  const activeOwned = visibleProjects.filter(
     (p) => p.status !== "COMPLETED" && p.ownerId.toString() === userIdStr
   );
-  const activeMemberships = allInvolvedProjects.filter(
+  const activeMemberships = visibleProjects.filter(
     (p) => p.status !== "COMPLETED" && p.ownerId.toString() !== userIdStr
   );
 
-  // Batch team counts (single aggregation) + endorser names + collaboration check in parallel
+  // Batch team counts (single aggregation) + endorser names + communities in parallel
   const activeProjectIds = [...activeOwned, ...activeMemberships].map(
     (p) => p._id
   );
@@ -293,8 +320,6 @@ export default async function ProfilePage({
     teamAgg,
     endorserDocs,
     testimonialAuthors,
-    sessionTeams,
-    sessionOwned,
     profileCommunityMemberships,
     sessionCommunityMemberships,
     profileEventsRaw,
@@ -320,19 +345,6 @@ export default async function ProfilePage({
           .select("name avatar")
           .lean<LeanAuthorSummary[]>()
       : Promise.resolve<LeanAuthorSummary[]>([]),
-    !isOwnProfile && sessionUser
-      ? TeamMember.find({
-          userId: sessionUser._id,
-          removedAt: { $exists: false },
-        })
-          .select("projectId")
-          .lean<LeanMembershipRef[]>()
-      : Promise.resolve<LeanMembershipRef[]>([]),
-    !isOwnProfile && sessionUser
-      ? Project.find({ ownerId: sessionUser._id })
-          .select("_id")
-          .lean<LeanProjectIdRef[]>()
-      : Promise.resolve<LeanProjectIdRef[]>([]),
     CommunityMember.find({ userId: user._id })
       .select("communityId role")
       .lean<LeanCommunityMembership[]>(),
@@ -483,15 +495,9 @@ export default async function ProfilePage({
 
   let canEndorse = false;
   if (!isOwnProfile && sessionUser) {
-    const sessionProjectIds = new Set<string>();
-    for (const row of sessionTeams) {
-      sessionProjectIds.add(row.projectId.toString());
-    }
-    for (const row of sessionOwned) {
-      sessionProjectIds.add(row._id.toString());
-    }
-    canEndorse = allInvolvedProjects.some((p) =>
-      sessionProjectIds.has(p._id.toString())
+    canEndorse = visibleProjects.some(
+      (p) =>
+        p.status !== "CANCELLED" && sessionProjectIds.has(p._id.toString())
     );
   }
 

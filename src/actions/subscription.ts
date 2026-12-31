@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User } from "@/lib/models";
 import { getUserQuotaSummary, type UserQuotaSummary } from "@/lib/ai/rate-limiter";
+import { getSafeDatabaseErrorLog } from "@/lib/database-diagnostics";
 import { type PlanType } from "@/lib/plans";
 import { revalidatePath } from "next/cache";
 
@@ -24,9 +25,11 @@ export async function getUserSubscriptionStatus(): Promise<{
     const summary = await getUserQuotaSummary(user._id.toString());
     return { summary };
   } catch (error: unknown) {
-    console.error("Error fetching subscription status:", error);
-    const message = error instanceof Error ? error.message : "Failed to load subscription details";
-    return { error: message };
+    console.error(
+      "Error fetching subscription status:",
+      getSafeDatabaseErrorLog(error)
+    );
+    return { error: "Failed to load subscription details." };
   }
 }
 
@@ -64,7 +67,10 @@ export async function cancelUserSubscription(): Promise<{ success?: boolean; err
     revalidatePath(`/pricing`);
     return { success: true };
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to cancel subscription.";
-    return { error: message };
+    console.error(
+      "Error cancelling subscription:",
+      getSafeDatabaseErrorLog(error)
+    );
+    return { error: "Failed to cancel subscription." };
   }
 }

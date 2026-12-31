@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { notFound, redirect } from "next/navigation";
 import { connectDB } from "@/lib/mongoose";
 import { User, Project, TeamMember } from "@/lib/models";
+import { PLANS, type PlanType } from "@/lib/plans";
 import { ProjectSettingsForm } from "@/components/project/project-settings-form";
 
 const SKILLS = ["React","TypeScript","Python","Node.js","UI/UX Design","MongoDB","Docker","Machine Learning","Mobile Dev","Solidity","Rust","Go","AWS","GraphQL","Next.js"];
@@ -32,14 +33,11 @@ export default async function ProjectSettingsPage({ params }: { params: Promise<
   if (!session?.user?.email) redirect("/sign-in");
 
   await connectDB();
-  let user = await User.findOne({ email: session.user.email });
-  if (!user) {
-    user = await User.create({
-      name: session.user.name || "Anonymous",
-      email: session.user.email,
-      avatar: session.user.image || undefined,
-    });
-  }
+  const user = await User.findOne({ email: session.user.email });
+  if (!user) redirect("/sign-in");
+
+  const planType = (user.plan as PlanType) || "FREE";
+  const maxTeamSize = PLANS[planType]?.limits.maxTeamSize || PLANS.FREE.limits.maxTeamSize;
 
   const rawProject = await Project.findById(projectId).lean();
   if (!rawProject) notFound();
@@ -81,6 +79,7 @@ export default async function ProjectSettingsPage({ params }: { params: Promise<
         project={project}
         allSkills={SKILLS}
         allDomains={DOMAINS}
+        maxTeamSize={maxTeamSize}
       />
     </div>
   );

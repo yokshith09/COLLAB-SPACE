@@ -30,6 +30,7 @@ export function stripMarkdown(input: string): string {
   if (!input) return "";
 
   return input
+    .slice(0, 10_000)
     // Fenced code blocks -> keep inner text
     .replace(/```[^\n]*\n?([\s\S]*?)```/g, " $1 ")
     // Images -> alt text

@@ -43,17 +43,30 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
     }
 
     setUpgrading(true);
-    const res = await upgradeUserPlan("PRO", billingCycle);
-    setUpgrading(false);
-
-    if (res.error) {
-      toast({ title: "Upgrade failed", description: res.error, variant: "destructive" });
-    } else {
+    try {
+      const res = await upgradeUserPlan("PRO", billingCycle);
+      if (res.error) {
+        toast({
+          title: "Upgrade unavailable",
+          description: res.error,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Welcome to CollabSpace Pro",
+          description:
+            "Your account is now upgraded with 100 monthly AI validations and 50 PRD generations.",
+        });
+        router.refresh();
+      }
+    } catch {
       toast({
-        title: "🎉 Welcome to CollabSpace Pro!",
-        description: "Your account is now upgraded with 100 monthly AI validations and 50 PRD generations.",
+        title: "Upgrade failed",
+        description: "Unable to process your request right now.",
+        variant: "destructive",
       });
-      router.refresh();
+    } finally {
+      setUpgrading(false);
     }
   }
 
@@ -61,14 +74,26 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
     if (!confirm("Are you sure you want to downgrade to the Community Starter tier?")) return;
 
     setCancelling(true);
-    const res = await cancelUserSubscription();
-    setCancelling(false);
-
-    if (res.error) {
-      toast({ title: "Cancellation failed", description: res.error, variant: "destructive" });
-    } else {
-      toast({ title: "Subscription cancelled. You are now on the Free plan." });
-      router.refresh();
+    try {
+      const res = await cancelUserSubscription();
+      if (res.error) {
+        toast({
+          title: "Cancellation failed",
+          description: res.error,
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: "Subscription cancelled. You are now on the Free plan." });
+        router.refresh();
+      }
+    } catch {
+      toast({
+        title: "Cancellation failed",
+        description: "Unable to cancel subscription right now.",
+        variant: "destructive",
+      });
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -92,7 +117,7 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
             <button
               type="button"
               onClick={() => setBillingCycle("monthly")}
-              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+              className={`px-3 py-2 rounded-lg text-xs sm:px-4 sm:text-sm font-semibold transition-all ${
                 billingCycle === "monthly"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -103,7 +128,7 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
             <button
               type="button"
               onClick={() => setBillingCycle("annual")}
-              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+              className={`px-3 py-2 rounded-lg text-xs sm:px-4 sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
                 billingCycle === "annual"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -119,33 +144,33 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
       </div>
 
       {/* 30-Day Free Trial Banner */}
-      <div className="max-w-4xl mx-auto p-5 rounded-2xl border-2 border-primary/30 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-        <div className="flex items-start sm:items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-primary text-primary-foreground shadow-sm shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-sm sm:text-base">30-Day All-Access Free Trial Active</h3>
-              <Badge className="bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] font-bold">Free Trial</Badge>
+      {quotaSummary?.isTrialActive && (
+        <div className="max-w-4xl mx-auto p-5 rounded-2xl border-2 border-primary/30 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-primary text-primary-foreground shadow-sm shrink-0">
+              <Sparkles className="w-5 h-5" />
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Enjoy all Pro features — including deep AI reasoning, Living PRDs, and sprint milestones — 100% free for your first 30 days. Paid subscription billing will activate after your 30-day trial period.
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-bold text-sm sm:text-base">30-Day All-Access Free Trial Active</h3>
+                <Badge className="bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] font-bold">Free Trial</Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Enjoy all Pro features — including deep AI reasoning, Living PRDs, and sprint milestones — 100% free for your first 30 days. Paid subscription billing will activate after your 30-day trial period.
+              </p>
+            </div>
           </div>
-        </div>
-        {quotaSummary?.isTrialActive && (
           <div className="shrink-0 text-left sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-primary/10">
             <span className="text-xs font-bold text-primary block">{quotaSummary.trialDaysRemaining} Days Left</span>
             <span className="text-[10px] text-muted-foreground">in your free trial</span>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Pricing Cards */}
       <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto items-stretch">
         {/* Free Tier */}
-        <div className="p-8 rounded-2xl border bg-card flex flex-col justify-between space-y-6 shadow-sm hover:border-border/80 transition-all">
+        <div className="p-5 sm:p-8 rounded-2xl border bg-card flex flex-col justify-between space-y-6 shadow-sm hover:border-border/80 transition-all">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-bold">{freePlan.name}</h3>
@@ -203,16 +228,15 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
         </div>
 
         {/* Pro Tier */}
-        <div className="p-8 rounded-2xl border-2 border-primary bg-gradient-to-b from-primary/10 via-primary/5 to-card flex flex-col justify-between space-y-6 shadow-md relative overflow-hidden">
-          <div className="absolute top-4 right-4">
-            <Badge className="bg-primary text-primary-foreground text-xs font-bold gap-1 shadow-sm">
-              <Crown className="w-3 h-3" /> {proPlan.badge}
-            </Badge>
-          </div>
-
+        <div className="p-5 sm:p-8 rounded-2xl border-2 border-primary bg-gradient-to-b from-primary/10 via-primary/5 to-card flex flex-col justify-between space-y-6 shadow-md relative overflow-hidden">
           <div className="space-y-4">
             <div className="space-y-1">
-              <h3 className="text-xl font-bold">{proPlan.name}</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xl font-bold">{proPlan.name}</h3>
+                <Badge className="bg-primary text-primary-foreground text-xs font-bold gap-1 shadow-sm shrink-0">
+                  <Crown className="w-3 h-3" /> {proPlan.badge}
+                </Badge>
+              </div>
               <p className="text-xs text-muted-foreground leading-relaxed">{proPlan.description}</p>
             </div>
 
@@ -257,7 +281,7 @@ export function PricingClient({ quotaSummary, isAuthenticated }: Props) {
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-                  <span>Pro Builder Profile Badge & +100 Points Bonus</span>
+                  <span>Pro Builder Profile Badge</span>
                 </li>
               </ul>
             </div>

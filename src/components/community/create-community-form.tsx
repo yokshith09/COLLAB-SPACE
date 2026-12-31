@@ -30,30 +30,42 @@ export function CreateCommunityForm({ domains }: CreateCommunityFormProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function addTagsFromRaw(raw: string) {
+  function addTagsFromRaw(raw: string): boolean {
     const incoming = raw
       .split(",")
       .map((item) => item.trim())
-      .filter((item) => item.length > 0 && item.length <= 30);
-    if (incoming.length === 0) return;
+      .filter((item) => item.length > 0);
+    if (incoming.length === 0) return true;
 
-    setTags((prev) => {
-      const next = [...prev];
-      for (const tag of incoming) {
-        if (next.length >= 10) break;
-        if (!next.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
-          next.push(tag);
-        }
+    const tooLong = incoming.find((item) => item.length > 30);
+    if (tooLong) {
+      setError("Each tag must be 30 characters or fewer.");
+      return false;
+    }
+
+    const next = [...tags];
+    for (const tag of incoming) {
+      if (next.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
+        continue;
       }
-      return next;
-    });
+      if (next.length >= 10) {
+        setError("You can add up to 10 tags.");
+        return false;
+      }
+      next.push(tag);
+    }
+
+    setError(null);
+    setTags(next);
+    return true;
   }
 
   function handleTagKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      addTagsFromRaw(tagInput);
-      setTagInput("");
+      if (addTagsFromRaw(tagInput)) {
+        setTagInput("");
+      }
     }
   }
 
@@ -68,45 +80,87 @@ export function CreateCommunityForm({ domains }: CreateCommunityFormProps) {
     const pendingTags = tagInput
       .split(",")
       .map((t) => t.trim())
-      .filter((t) => t.length > 0 && t.length <= 30);
-    const finalTags = Array.from(new Set([...tags, ...pendingTags])).slice(0, 10);
+      .filter((t) => t.length > 0);
+    if (pendingTags.some((t) => t.length > 30)) {
+      const msg = "Each tag must be 30 characters or fewer.";
+      setError(msg);
+      toast({ title: "Invalid tag", description: msg, variant: "destructive" });
+      return;
+    }
+
+    const seenTags = new Set<string>();
+    const finalTags: string[] = [];
+    for (const tag of [...tags, ...pendingTags]) {
+      const key = tag.toLowerCase();
+      if (seenTags.has(key)) continue;
+      seenTags.add(key);
+      finalTags.push(tag);
+    }
+    if (finalTags.length > 10) {
+      const msg = "You can add up to 10 tags.";
+      setError(msg);
+      toast({ title: "Too many tags", description: msg, variant: "destructive" });
+      return;
+    }
 
     const rules = rulesText
       .split("\n")
       .map((line) => line.replace(/^\d+[.)]\s*/, "").trim())
-      .filter((line) => line.length > 0)
-      .slice(0, 20);
-
-    setSubmitting(true);
-    const result = await createCommunity({
-      name: name.trim(),
-      tagline: tagline.trim(),
-      description: description.trim(),
-      domain,
-      location: location.trim() || "Online",
-      tags: finalTags,
-      rules,
-      isPrivate,
-    });
-    setSubmitting(false);
-
-    if (result.error) {
-      setError(result.error);
-      toast({
-        title: "Could not create community",
-        description: result.error,
-        variant: "destructive",
-      });
+      .filter((line) => line.length > 0);
+    if (rules.some((line) => line.length > 280)) {
+      const msg = "Each community rule must be 280 characters or fewer.";
+      setError(msg);
+      toast({ title: "Rule too long", description: msg, variant: "destructive" });
+      return;
+    }
+    if (rules.length > 20) {
+      const msg = "You can add up to 20 community rules.";
+      setError(msg);
+      toast({ title: "Too many rules", description: msg, variant: "destructive" });
       return;
     }
 
-    if (result.slug) {
-      toast({
-        title: "Community created",
-        description: "You are now the admin of this space.",
+    setSubmitting(true);
+    try {
+      const result = await createCommunity({
+        name: name.trim(),
+        tagline: tagline.trim(),
+        description: description.trim(),
+        domain,
+        location: location.trim() || "Online",
+        tags: finalTags,
+        rules,
+        isPrivate,
       });
-      router.push(`/communities/${result.slug}`);
-      router.refresh();
+
+      if (result.error) {
+        setError(result.error);
+        toast({
+          title: "Could not create community",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (result.slug) {
+        toast({
+          title: "Community created",
+          description: "You are now the admin of this space.",
+        });
+        router.push(`/communities/${result.slug}`);
+        router.refresh();
+      }
+    } catch {
+      const msg = "Could not create community right now. Please try again.";
+      setError(msg);
+      toast({
+        title: "Could not create community",
+        description: msg,
+        variant: "destructive",
+      });
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -230,8 +284,9 @@ export function CreateCommunityForm({ domains }: CreateCommunityFormProps) {
               type="button"
               variant="outline"
               onClick={() => {
-                addTagsFromRaw(tagInput);
-                setTagInput("");
+                if (addTagsFromRaw(tagInput)) {
+                  setTagInput("");
+                }
               }}
               className="h-11 shrink-0 gap-1.5 rounded-xl border-[#e5e5e0] bg-white px-4 text-[#111113] hover:bg-[#f4f4f0]"
             >

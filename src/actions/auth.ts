@@ -12,6 +12,7 @@ import {
 } from "@/lib/database-diagnostics";
 import { isEmailConfigured, sendVerificationEmail } from "@/lib/email";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { sanitizeCallbackPath } from "@/lib/validation";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -40,6 +41,7 @@ export interface ResendVerificationResult {
   success?: boolean;
   message?: string;
   error?: string;
+  errorCode?: "invalid" | "rate_limited" | "failed" | "missing_email";
 }
 
 function hashToken(raw: string): string {
@@ -47,13 +49,19 @@ function hashToken(raw: string): string {
 }
 
 function getAppBaseUrl(): string {
-  const baseUrl =
+  const configuredUrl =
     process.env.AUTH_URL ||
     process.env.NEXTAUTH_URL ||
-    (process.env.VERCEL_URL
-      ? `https://${process.env.VERCEL_URL}`
-      : "http://localhost:3000");
-  return baseUrl.replace(/\/+$/, "");
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "");
+  if (!configuredUrl) {
+    if (process.env.NODE_ENV === "production") {
+      console.warn(
+        "AUTH_URL/NEXTAUTH_URL is not configured in production; falling back to http://localhost:3000."
+      );
+    }
+    return "http://localhost:3000";
+  }
+  return configuredUrl.replace(/\/+$/, "");
 }
 
 function buildVerificationUrl(rawToken: string, email: string): string {
@@ -98,15 +106,33 @@ function hasEmailNotVerifiedCode(error: AuthError): boolean {
 export async function registerUser(
   formData: FormData
 ): Promise<RegisterResult> {
-  const name = ((formData.get("name") as string) || "").trim();
-  const email = ((formData.get("email") as string) || "").trim().toLowerCase();
-  const password = (formData.get("password") as string) || "";
+  const rawName = formData.get("name");
+  const rawEmail = formData.get("email");
+  const rawPassword = formData.get("password");
+
+  if (
+    typeof rawName !== "string" ||
+    typeof rawEmail !== "string" ||
+    typeof rawPassword !== "string"
+  ) {
+    return { error: "Please fill in every field." };
+  }
+
+  const name = rawName.trim();
+  const email = rawEmail.trim().toLowerCase();
+  const password = rawPassword;
 
   if (!name || !email || !password) {
     return { error: "Please fill in every field." };
   }
-  if (!/^\S+@\S+\.\S+$/.test(email)) {
+  if (name.length > 80) {
+    return { error: "Name must be 80 characters or fewer." };
+  }
+  if (email.length > 254 || !/^\S+@\S+\.\S+$/.test(email)) {
     return { error: "Enter a valid email address." };
+  }
+  if (Buffer.byteLength(password, "utf8") > 72) {
+    return { error: "Password must be 72 bytes or fewer." };
   }
   if (
     password.length < 8 ||
@@ -158,6 +184,13 @@ export async function registerUser(
         buildVerificationUrl(rawToken, email)
       );
 
+      if (!sendResult.sent) {
+        console.error(
+          "Verification email delivery failed:",
+          sendResult.reason || "unknown"
+        );
+      }
+
       return {
         success: true,
         requiresVerification: true,
@@ -190,7 +223,23 @@ export async function authenticate(
   password: string,
   redirectTo: string
 ): Promise<AuthenticateResult | undefined> {
+  if (
+    typeof email !== "string" ||
+    typeof password !== "string" ||
+    typeof redirectTo !== "string"
+  ) {
+    return { error: "Enter your email and password to continue." };
+  }
+
   const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || !password) {
+    return { error: "Enter your email and password to continue." };
+  }
+  if (normalizedEmail.length > 254 || password.length > 128) {
+    return { error: "The email or password does not match an account." };
+  }
+
+  const safeRedirectTo = sanitizeCallbackPath(redirectTo, "/dashboard");
 
   const rateLimit = checkRateLimit(
     `login:${normalizedEmail}`,
@@ -207,7 +256,7 @@ export async function authenticate(
     await signIn("credentials", {
       email: normalizedEmail,
       password,
-      redirectTo,
+      redirectTo: safeRedirectTo,
     });
   } catch (error) {
     if (error instanceof AuthError) {
@@ -234,8 +283,11 @@ export async function authenticate(
 export async function verifyEmailToken(
   token: string
 ): Promise<VerifyEmailResult> {
+  if (typeof token !== "string") {
+    return { error: "This verification link is invalid or has expired." };
+  }
   const trimmedToken = token.trim();
-  if (!trimmedToken) {
+  if (!trimmedToken || trimmedToken.length > 256) {
     return { error: "This verification link is invalid or has expired." };
   }
 
@@ -277,9 +329,18 @@ export async function verifyEmailToken(
 export async function resendVerificationEmail(
   email: string
 ): Promise<ResendVerificationResult> {
+  if (typeof email !== "string") {
+    return { error: "Enter a valid email address.", errorCode: "invalid" };
+  }
   const normalizedEmail = email.trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
-    return { error: "Enter a valid email address." };
+  if (!normalizedEmail) {
+    return {
+      error: "Enter a valid email address.",
+      errorCode: "missing_email",
+    };
+  }
+  if (normalizedEmail.length > 254 || !/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+    return { error: "Enter a valid email address.", errorCode: "invalid" };
   }
 
   const rateLimit = checkRateLimit(
@@ -290,12 +351,14 @@ export async function resendVerificationEmail(
   if (!rateLimit.allowed) {
     return {
       error: `Too many resend requests. Please try again in ${formatRetryMinutes(rateLimit.retryAfterSeconds)}.`,
+      errorCode: "rate_limited",
     };
   }
 
   if (!isEmailConfigured()) {
     return {
       error: "Email verification is not configured on this server.",
+      errorCode: "failed",
     };
   }
 
@@ -305,21 +368,27 @@ export async function resendVerificationEmail(
   try {
     await connectDB();
     const user = await User.findOne({ email: normalizedEmail });
-    if (!user || user.emailVerified) {
+    if (!user || user.emailVerified || !user.requiresEmailVerification) {
       return { success: true, message: genericMessage };
     }
 
     const rawToken = crypto.randomBytes(32).toString("hex");
-    user.requiresEmailVerification = true;
     user.emailVerificationTokenHash = hashToken(rawToken);
     user.emailVerificationExpiresAt = new Date(Date.now() + VERIFICATION_TTL_MS);
     await user.save();
 
-    await sendVerificationEmail(
+    const sendResult = await sendVerificationEmail(
       normalizedEmail,
       user.name,
       buildVerificationUrl(rawToken, normalizedEmail)
     );
+
+    if (!sendResult.sent) {
+      console.error(
+        "Resend verification email delivery failed:",
+        sendResult.reason || "unknown"
+      );
+    }
 
     return { success: true, message: genericMessage };
   } catch (error) {
@@ -328,6 +397,6 @@ export async function resendVerificationEmail(
       "Resend verification error:",
       getSafeDatabaseErrorLog(error)
     );
-    return { error: diagnostic.message };
+    return { error: diagnostic.message, errorCode: "failed" };
   }
 }

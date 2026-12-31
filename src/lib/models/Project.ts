@@ -1,6 +1,13 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
-export type ProjectStatus = "OPEN" | "FULL" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+export type ProjectStatus =
+  | "OPEN"
+  | "FULL"
+  | "ACTIVE"
+  | "ON_HOLD"
+  | "SUSPENDED"
+  | "COMPLETED"
+  | "CANCELLED";
 export type ProjectType = "PROJECT" | "HACKATHON";
 export type ProjectResourceKind = "REPO" | "FIGMA" | "DOCS" | "DEMO" | "OTHER";
 
@@ -66,6 +73,7 @@ export interface IProject extends Document {
   projectType?: ProjectType;
   hackathon?: IProjectHackathon;
   githubWebhookSecret?: string;
+  completionPointsAwarded?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -79,7 +87,7 @@ const ProjectSchema = new Schema<IProject>(
     teamSizeMax: { type: Number, default: 5 },
     status: {
       type: String,
-      enum: ["OPEN", "FULL", "ACTIVE", "COMPLETED", "CANCELLED"],
+      enum: ["OPEN", "FULL", "ACTIVE", "ON_HOLD", "SUSPENDED", "COMPLETED", "CANCELLED"],
       default: "OPEN",
     },
     deadline: { type: Date },
@@ -159,6 +167,7 @@ const ProjectSchema = new Schema<IProject>(
       default: undefined,
     },
     githubWebhookSecret: { type: String },
+    completionPointsAwarded: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

@@ -1,17 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongoose";
 import { Project } from "@/lib/models";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { escapeRegex } from "@/lib/utils";
 
 const ALLOWED_STATUSES = new Set(["OPEN", "FULL", "ACTIVE"]);
 
 export async function GET(req: NextRequest) {
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    "unknown";
+  const rl = checkRateLimit(`search:${ip}`, 60, 60 * 1000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many search requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const query = (searchParams.get("q") || "").trim().slice(0, 80);
-  const domain = (searchParams.get("domain") || "").trim();
+  const domain = (searchParams.get("domain") || "").trim().slice(0, 60);
   const status = (searchParams.get("status") || "").trim().toUpperCase();
-  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
-  const limit = Math.min(24, Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20));
+  const page = Math.min(100, Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1));
+  const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20));
 
   if (!query) return NextResponse.json({ results: [], total: 0, page, limit, totalPages: 0 });
 

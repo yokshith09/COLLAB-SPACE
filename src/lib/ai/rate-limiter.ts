@@ -35,6 +35,40 @@ export interface UserQuotaSummary {
   milestoneGenerations: { current: number; limit: number; percentage: number };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const THIRTY_DAYS_MS = 30 * DAY_MS;
+
+function getTrialStatus(createdAt: Date | undefined, now: Date) {
+  const createdDate = createdAt ? new Date(createdAt) : null;
+  const isValidCreated = Boolean(
+    createdDate && !Number.isNaN(createdDate.getTime())
+  );
+  if (!isValidCreated || !createdDate) {
+    return { isTrialActive: false, trialDaysRemaining: 0 };
+  }
+  const trialEndMs = createdDate.getTime() + THIRTY_DAYS_MS;
+  const trialDaysRemaining = Math.max(
+    0,
+    Math.ceil((trialEndMs - now.getTime()) / DAY_MS)
+  );
+  return {
+    isTrialActive: trialDaysRemaining > 0,
+    trialDaysRemaining,
+  };
+}
+
+function getIsProActive(
+  plan: PlanType,
+  planExpiresAt: Date | undefined,
+  now: Date
+): boolean {
+  if (plan !== "PRO") return false;
+  if (!planExpiresAt) return true;
+  const expires = new Date(planExpiresAt);
+  if (Number.isNaN(expires.getTime())) return false;
+  return expires.getTime() > now.getTime();
+}
+
 export async function checkAndConsumeQuota(
   userId: string,
   action: QuotaAction
@@ -46,99 +80,158 @@ export async function checkAndConsumeQuota(
   }
 
   const now = new Date();
-  const planType: PlanType = (user.plan as PlanType) || "FREE";
-  const planConfig = PLANS[planType] || PLANS.FREE;
+  const rawPlanType: PlanType = user.plan === "PRO" ? "PRO" : "FREE";
+  const isProActive = getIsProActive(rawPlanType, user.planExpiresAt, now);
+  const effectivePlan: PlanType = isProActive ? "PRO" : "FREE";
+  const { isTrialActive, trialDaysRemaining } = getTrialStatus(
+    user.createdAt,
+    now
+  );
 
-  // 30-Day All-Access Free Trial calculation
-  const createdDate = user.createdAt ? new Date(user.createdAt) : now;
-  const trialEnd = new Date(createdDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const trialDaysRemaining = Math.max(0, Math.ceil((trialEnd.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
-  const isTrialActive = trialDaysRemaining > 0;
+  // Atomically reset the 30-day usage cycle when due or missing.
+  const resetCutoff = new Date(now.getTime() - THIRTY_DAYS_MS);
+  const resetUser = await User.findOneAndUpdate(
+    {
+      _id: user._id,
+      $or: [
+        { "aiUsage.lastResetAt": { $exists: false } },
+        { "aiUsage.lastResetAt": { $lte: resetCutoff } },
+      ],
+    },
+    {
+      $set: {
+        "aiUsage.ideaValidations": 0,
+        "aiUsage.prdGenerations": 0,
+        "aiUsage.milestoneGenerations": 0,
+        "aiUsage.lastResetAt": now,
+      },
+    },
+    { new: true }
+  );
 
-  // Check 30-day reset cycle
-  const lastReset = user.aiUsage?.lastResetAt ? new Date(user.aiUsage.lastResetAt) : new Date(0);
-  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-  const isResetDue = now.getTime() - lastReset.getTime() >= thirtyDaysMs;
+  const currentDoc = resetUser ?? user;
+  const lastReset = currentDoc.aiUsage?.lastResetAt
+    ? new Date(currentDoc.aiUsage.lastResetAt)
+    : now;
+  const nextResetDate = new Date(lastReset.getTime() + THIRTY_DAYS_MS);
 
-  if (isResetDue) {
-    user.aiUsage = {
-      ideaValidations: 0,
-      prdGenerations: 0,
-      milestoneGenerations: 0,
-      lastResetAt: now,
+  const effectiveLimits =
+    isTrialActive || isProActive ? PLANS.PRO.limits : PLANS.FREE.limits;
+
+  const limitMessage = (currentLimit: number) => {
+    const label = action.replace(/_/g, " ").toLowerCase();
+    if (isProActive || isTrialActive) {
+      return `You've reached your limit of ${currentLimit} for ${label} this cycle.`;
+    }
+    return `Your 30-day free trial has expired and you've reached the Free limit for ${label}. Upgrade to Pro to continue!`;
+  };
+
+  if (action === "PROJECT_CREATION") {
+    const limit = effectiveLimits.maxActiveProjects;
+    const activeCount = await Project.countDocuments({
+      ownerId: user._id,
+      status: { $in: ["OPEN", "ACTIVE", "FULL"] },
+    });
+
+    if (activeCount >= limit) {
+      return {
+        allowed: false,
+        action,
+        plan: effectivePlan,
+        currentUsage: activeCount,
+        limit,
+        remaining: 0,
+        resetDate: nextResetDate,
+        isTrialActive,
+        trialDaysRemaining,
+        error: limitMessage(limit),
+      };
+    }
+
+    return {
+      allowed: true,
+      action,
+      plan: effectivePlan,
+      currentUsage: activeCount + 1,
+      limit,
+      remaining: Math.max(0, limit - (activeCount + 1)),
+      resetDate: nextResetDate,
+      isTrialActive,
+      trialDaysRemaining,
     };
   }
 
-  const nextResetDate = new Date(
-    (user.aiUsage?.lastResetAt ? new Date(user.aiUsage.lastResetAt) : now).getTime() + thirtyDaysMs
-  );
+  const actionMeta =
+    action === "IDEA_VALIDATION"
+      ? {
+          field: "aiUsage.ideaValidations",
+          key: "ideaValidations" as const,
+          limit: effectiveLimits.monthlyIdeaValidations,
+        }
+      : action === "PRD_GENERATION"
+      ? {
+          field: "aiUsage.prdGenerations",
+          key: "prdGenerations" as const,
+          limit: effectiveLimits.monthlyPrdGenerations,
+        }
+      : {
+          field: "aiUsage.milestoneGenerations",
+          key: "milestoneGenerations" as const,
+          limit: effectiveLimits.monthlyMilestoneGenerations,
+        };
 
-  let currentUsage = 0;
-  // If trial is active or user is Pro, grant generous trial quota
-  const effectiveLimits = (isTrialActive || planType === "PRO") ? PLANS.PRO.limits : planConfig.limits;
-  let limit = 0;
-
-  switch (action) {
-    case "IDEA_VALIDATION":
-      currentUsage = user.aiUsage?.ideaValidations || 0;
-      limit = effectiveLimits.monthlyIdeaValidations;
-      break;
-    case "PRD_GENERATION":
-      currentUsage = user.aiUsage?.prdGenerations || 0;
-      limit = effectiveLimits.monthlyPrdGenerations;
-      break;
-    case "MILESTONE_GENERATION":
-      currentUsage = user.aiUsage?.milestoneGenerations || 0;
-      limit = effectiveLimits.monthlyMilestoneGenerations;
-      break;
-    case "PROJECT_CREATION":
-      const activeCount = await Project.countDocuments({
-        ownerId: user._id,
-        status: { $in: ["OPEN", "ACTIVE", "FULL"] },
-      });
-      currentUsage = activeCount;
-      limit = effectiveLimits.maxActiveProjects;
-      break;
-  }
-
-  // If beyond trial/pro quota and not in trial
-  if (!isTrialActive && planType === "FREE" && currentUsage >= planConfig.limits[
-    action === "IDEA_VALIDATION" ? "monthlyIdeaValidations" :
-    action === "PRD_GENERATION" ? "monthlyPrdGenerations" :
-    action === "MILESTONE_GENERATION" ? "monthlyMilestoneGenerations" : "maxActiveProjects"
-  ]) {
+  if (actionMeta.limit <= 0) {
     return {
       allowed: false,
       action,
-      plan: planType,
-      currentUsage,
-      limit,
+      plan: effectivePlan,
+      currentUsage: currentDoc.aiUsage?.[actionMeta.key] || 0,
+      limit: actionMeta.limit,
       remaining: 0,
       resetDate: nextResetDate,
-      isTrialActive: false,
-      trialDaysRemaining: 0,
-      error: `Your 30-day free trial has expired and you've reached the Free limit for ${action.replace("_", " ").toLowerCase()}. Upgrade to Pro to continue unlimited access!`,
+      isTrialActive,
+      trialDaysRemaining,
+      error: limitMessage(actionMeta.limit),
     };
   }
 
-  // Consume quota
-  if (action === "IDEA_VALIDATION") {
-    user.aiUsage.ideaValidations = (user.aiUsage.ideaValidations || 0) + 1;
-  } else if (action === "PRD_GENERATION") {
-    user.aiUsage.prdGenerations = (user.aiUsage.prdGenerations || 0) + 1;
-  } else if (action === "MILESTONE_GENERATION") {
-    user.aiUsage.milestoneGenerations = (user.aiUsage.milestoneGenerations || 0) + 1;
+  const updated = await User.findOneAndUpdate(
+    {
+      _id: user._id,
+      $or: [
+        { [actionMeta.field]: { $lt: actionMeta.limit } },
+        { [actionMeta.field]: { $exists: false } },
+      ],
+    },
+    { $inc: { [actionMeta.field]: 1 } },
+    { new: true }
+  );
+
+  if (!updated) {
+    const latest = await User.findById(user._id).select("aiUsage").lean();
+    const currentUsage = latest?.aiUsage?.[actionMeta.key] ?? actionMeta.limit;
+    return {
+      allowed: false,
+      action,
+      plan: effectivePlan,
+      currentUsage,
+      limit: actionMeta.limit,
+      remaining: 0,
+      resetDate: nextResetDate,
+      isTrialActive,
+      trialDaysRemaining,
+      error: limitMessage(actionMeta.limit),
+    };
   }
 
-  await user.save();
-
+  const newUsage = updated.aiUsage?.[actionMeta.key] || 0;
   return {
     allowed: true,
     action,
-    plan: planType,
-    currentUsage: currentUsage + 1,
-    limit,
-    remaining: Math.max(0, limit - (currentUsage + 1)),
+    plan: effectivePlan,
+    currentUsage: newUsage,
+    limit: actionMeta.limit,
+    remaining: Math.max(0, actionMeta.limit - newUsage),
     resetDate: nextResetDate,
     isTrialActive,
     trialDaysRemaining,
@@ -153,20 +246,22 @@ export async function getUserQuotaSummary(userId: string): Promise<UserQuotaSumm
   }
 
   const now = new Date();
-  const planType: PlanType = (user.plan as PlanType) || "FREE";
-  const planConfig = PLANS[planType] || PLANS.FREE;
+  const rawPlanType: PlanType = user.plan === "PRO" ? "PRO" : "FREE";
+  const isProActive = getIsProActive(rawPlanType, user.planExpiresAt, now);
+  const effectivePlan: PlanType = isProActive ? "PRO" : "FREE";
+  const { isTrialActive, trialDaysRemaining } = getTrialStatus(
+    user.createdAt,
+    now
+  );
 
-  // 30-Day All-Access Free Trial calculation
-  const createdDate = user.createdAt ? new Date(user.createdAt) : now;
-  const trialEnd = new Date(createdDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const trialDaysRemaining = Math.max(0, Math.ceil((trialEnd.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
-  const isTrialActive = trialDaysRemaining > 0;
+  const effectiveLimits =
+    isTrialActive || isProActive ? PLANS.PRO.limits : PLANS.FREE.limits;
+  const planConfig = PLANS[effectivePlan];
 
-  const effectiveLimits = (isTrialActive || planType === "PRO") ? PLANS.PRO.limits : planConfig.limits;
-
-  const lastReset = user.aiUsage?.lastResetAt ? new Date(user.aiUsage.lastResetAt) : new Date(0);
-  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-  const resetDate = new Date(lastReset.getTime() + thirtyDaysMs);
+  const lastReset = user.aiUsage?.lastResetAt
+    ? new Date(user.aiUsage.lastResetAt)
+    : new Date(0);
+  const resetDate = new Date(lastReset.getTime() + THIRTY_DAYS_MS);
 
   const activeProjectsCount = await Project.countDocuments({
     ownerId: user._id,
@@ -176,11 +271,13 @@ export async function getUserQuotaSummary(userId: string): Promise<UserQuotaSumm
   const ideaVal = user.aiUsage?.ideaValidations || 0;
   const prdGen = user.aiUsage?.prdGenerations || 0;
   const mileGen = user.aiUsage?.milestoneGenerations || 0;
+  const pct = (current: number, limit: number) =>
+    limit > 0 ? Math.min(100, Math.round((current / limit) * 100)) : 100;
 
   return {
-    plan: planType,
+    plan: effectivePlan,
     planName: isTrialActive ? "30-Day All-Access Free Trial" : planConfig.name,
-    isPro: planType === "PRO" || isTrialActive,
+    isPro: isProActive || isTrialActive,
     isTrialActive,
     trialDaysRemaining,
     planExpiresAt: user.planExpiresAt,
@@ -188,22 +285,22 @@ export async function getUserQuotaSummary(userId: string): Promise<UserQuotaSumm
     activeProjects: {
       current: activeProjectsCount,
       limit: effectiveLimits.maxActiveProjects,
-      percentage: Math.min(100, Math.round((activeProjectsCount / effectiveLimits.maxActiveProjects) * 100)),
+      percentage: pct(activeProjectsCount, effectiveLimits.maxActiveProjects),
     },
     ideaValidations: {
       current: ideaVal,
       limit: effectiveLimits.monthlyIdeaValidations,
-      percentage: Math.min(100, Math.round((ideaVal / effectiveLimits.monthlyIdeaValidations) * 100)),
+      percentage: pct(ideaVal, effectiveLimits.monthlyIdeaValidations),
     },
     prdGenerations: {
       current: prdGen,
       limit: effectiveLimits.monthlyPrdGenerations,
-      percentage: Math.min(100, Math.round((prdGen / effectiveLimits.monthlyPrdGenerations) * 100)),
+      percentage: pct(prdGen, effectiveLimits.monthlyPrdGenerations),
     },
     milestoneGenerations: {
       current: mileGen,
       limit: effectiveLimits.monthlyMilestoneGenerations,
-      percentage: Math.min(100, Math.round((mileGen / effectiveLimits.monthlyMilestoneGenerations) * 100)),
+      percentage: pct(mileGen, effectiveLimits.monthlyMilestoneGenerations),
     },
   };
 }
