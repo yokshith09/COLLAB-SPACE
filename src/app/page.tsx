@@ -9,15 +9,16 @@ import { CommandFeatureList } from "@/components/home/command-feature-list";
 import { AnimateIn } from "@/components/home/animate-in";
 import { InteractiveMetricsStrip } from "@/components/home/interactive-metrics-strip";
 import { ScrollRevealQuote } from "@/components/home/scroll-reveal-quote";
+import { PROJECT_DOMAINS } from "@/components/project/domain-meta";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const { projectsCount, usersCount, teamsCount, openProjects } = await safeDbQuery(
+  const { projectsCount, usersCount, teamsCount, openProjects, domainCounts } = await safeDbQuery(
     async () => {
       await connectDB();
-      const [pCount, uCount, tIds, open] = await Promise.all([
+      const [pCount, uCount, tIds, open, domainAgg] = await Promise.all([
         Project.countDocuments(),
         User.countDocuments(),
         TeamMember.distinct("projectId"),
@@ -26,15 +27,29 @@ export default async function HomePage() {
           .limit(6)
           .populate("ownerId", "name")
           .lean(),
+        Project.aggregate<{ _id: string; count: number }>([
+          {
+            $match: {
+              status: { $in: ["OPEN", "FULL", "ACTIVE"] },
+              isPrivate: { $ne: true },
+            },
+          },
+          { $group: { _id: "$domain", count: { $sum: 1 } } },
+        ]),
       ]);
+      const counts: Record<string, number> = {};
+      for (const row of domainAgg) {
+        if (typeof row._id === "string") counts[row._id] = row.count;
+      }
       return {
         projectsCount: pCount,
         usersCount: uCount,
         teamsCount: tIds.length,
         openProjects: open,
+        domainCounts: counts,
       };
     },
-    { projectsCount: 0, usersCount: 0, teamsCount: 0, openProjects: [] }
+    { projectsCount: 0, usersCount: 0, teamsCount: 0, openProjects: [], domainCounts: {} as Record<string, number> }
   );
 
   const typedProjects = openProjects as Array<{
@@ -153,6 +168,58 @@ export default async function HomePage() {
               ))}
             </div>
           )}
+
+          {/* Category Tiles */}
+          <div className="space-y-5 border-t border-[#deded7] pt-10">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+              <div>
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#56565c]">
+                  Categories
+                </p>
+                <h3 className="mt-1 text-[22px] font-semibold tracking-[-0.02em] text-[#111113]">
+                  Browse by domain.
+                </h3>
+              </div>
+              <Link
+                href="/projects"
+                className="text-[13px] font-medium text-[#56565c] hover:text-[#1d4ed8]"
+              >
+                View all categories →
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {PROJECT_DOMAINS.map(({ name, tagline, Icon, badgeBg, badgeText, hoverBorder }) => {
+                const count = domainCounts[name] ?? 0;
+                return (
+                  <Link
+                    key={name}
+                    href={`/projects?domain=${encodeURIComponent(name)}`}
+                    className={`group flex flex-col justify-between gap-3 rounded-2xl border-2 border-[#d4d4ce] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-18px_rgba(17,17,19,0.28)] ${hoverBorder}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${badgeBg} ${badgeText}`}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="rounded-full bg-[#f4f4f0] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#334155] tabular">
+                        {count}
+                      </span>
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-[14px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
+                        {name}
+                      </p>
+                      <p className="line-clamp-1 text-[11.5px] text-[#64748b]">
+                        {count > 0 ? tagline : "Start the first"}
+                      </p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </section>
 

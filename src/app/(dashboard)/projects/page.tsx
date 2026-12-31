@@ -1,27 +1,15 @@
 import mongoose from "mongoose";
 import Link from "next/link";
-import { Plus, SearchX } from "lucide-react";
+import { ArrowRight, Plus, SearchX } from "lucide-react";
 import { connectDB } from "@/lib/mongoose";
 import { Project, TeamMember, Message } from "@/lib/models";
 import { ProjectCard } from "@/components/project/project-card";
 import { SearchFilters } from "@/components/project/search-filters";
+import { DOMAIN_META_MAP, DOMAIN_NAMES, PROJECT_DOMAINS } from "@/components/project/domain-meta";
 import { escapeRegex } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
-
-const DOMAINS = [
-  "Web Dev",
-  "AI/ML",
-  "Mobile",
-  "Blockchain",
-  "DevOps",
-  "Data Science",
-  "Design",
-  "Open Source",
-  "IoT",
-  "SaaS",
-];
 
 const ALLOWED_STATUSES = new Set(["OPEN", "FULL", "ACTIVE"]);
 
@@ -54,10 +42,11 @@ export default async function DiscoverPage({
 }) {
   const sp = await searchParams;
   const search = (sp.search || "").trim().slice(0, 80);
-  const domain = sp.domain && DOMAINS.includes(sp.domain) ? sp.domain : "";
-  const status = sp.status && ALLOWED_STATUSES.has(sp.status.toUpperCase())
-    ? sp.status.toUpperCase()
-    : "";
+  const domain = sp.domain && DOMAIN_NAMES.includes(sp.domain) ? sp.domain : "";
+  const status =
+    sp.status && ALLOWED_STATUSES.has(sp.status.toUpperCase())
+      ? sp.status.toUpperCase()
+      : "";
   const sort = sp.sort === "closing" || sp.sort === "seats" ? sp.sort : "newest";
 
   await connectDB();
@@ -76,18 +65,15 @@ export default async function DiscoverPage({
     ];
   }
 
-  // Fetch matching projects + total count in parallel (no N+1 queries)
   const sortSpec: Record<string, 1 | -1> =
-    sort === "closing"
-      ? { deadline: 1, createdAt: -1 }
-      : { createdAt: -1 };
+    sort === "closing" ? { deadline: 1, createdAt: -1 } : { createdAt: -1 };
 
   const [rawProjects, totalCount] = await Promise.all([
     Project.find(filter)
       .select("title description domain status teamSizeMax requiredSkills deadline createdAt ownerId")
       .populate("ownerId", "name avatar lastLoginAt")
       .sort(sortSpec)
-      .limit(36)
+      .limit(60)
       .lean(),
     Project.countDocuments(filter),
   ]);
@@ -164,6 +150,26 @@ export default async function DiscoverPage({
 
   const hasFilters = Boolean(search || domain || status || sort !== "newest");
 
+  // Group into per-domain sections when viewing unfiltered browse page
+  const projectsByDomain = new Map<string, typeof projects>();
+  for (const p of projects) {
+    const list = projectsByDomain.get(p.domain) ?? [];
+    list.push(p);
+    projectsByDomain.set(p.domain, list);
+  }
+
+  const activeDomainSections = PROJECT_DOMAINS.filter(
+    (d) => (projectsByDomain.get(d.name)?.length ?? 0) > 0
+  );
+  const emptyDomains = PROJECT_DOMAINS.filter(
+    (d) => (projectsByDomain.get(d.name)?.length ?? 0) === 0
+  );
+
+  // Include any custom domain strings not in PROJECT_DOMAINS
+  const extraDomainNames = Array.from(projectsByDomain.keys()).filter(
+    (name) => !DOMAIN_META_MAP.has(name)
+  );
+
   return (
     <div className="mx-auto max-w-[1320px] space-y-8 px-1 py-4 sm:py-6">
       {/* Header */}
@@ -173,9 +179,16 @@ export default async function DiscoverPage({
             <span className="inline-flex items-center rounded-full bg-[#f4f4f0] px-3 py-1 text-[12px] font-medium text-[#111113] tabular">
               {totalCount} {totalCount === 1 ? "project" : "projects"}
             </span>
-            {hasFilters && (
+            {hasFilters ? (
               <span className="text-[12px] font-medium text-[#1d4ed8]">
                 Filtered view
+              </span>
+            ) : (
+              <span className="text-[12px] font-medium text-[#56565c]">
+                {activeDomainSections.length + extraDomainNames.length} active{" "}
+                {activeDomainSections.length + extraDomainNames.length === 1
+                  ? "domain"
+                  : "domains"}
               </span>
             )}
           </div>
@@ -183,7 +196,7 @@ export default async function DiscoverPage({
             Pick your next build.
           </h1>
           <p className="max-w-[54ch] text-[15px] leading-[1.55] text-[#56565c]">
-            Live teams looking for builders right now. Filter by domain, seats, or closing date and apply in one click.
+            Live teams organized by domain. Jump straight to your stack, check open seats, and apply in one click.
           </p>
         </div>
 
@@ -195,9 +208,9 @@ export default async function DiscoverPage({
       </div>
 
       {/* Filters */}
-      <SearchFilters domains={DOMAINS} />
+      <SearchFilters domains={DOMAIN_NAMES} />
 
-      {/* Results Grid */}
+      {/* Empty State */}
       {projects.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] px-6 py-20 text-center">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#64748b] shadow-sm">
@@ -226,7 +239,8 @@ export default async function DiscoverPage({
             </Link>
           </div>
         </div>
-      ) : (
+      ) : hasFilters ? (
+        /* Flat Filtered Grid */
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {projects.map((p) => (
@@ -237,6 +251,102 @@ export default async function DiscoverPage({
             <p className="pt-2 text-center text-[13px] text-[#64748b] tabular">
               Showing {projects.length} of {totalCount} projects
             </p>
+          )}
+        </div>
+      ) : (
+        /* Grouped Per-Domain Sections */
+        <div className="space-y-12">
+          {activeDomainSections.map(({ name, tagline, Icon, badgeBg, badgeText }) => {
+            const domainProjects = projectsByDomain.get(name) ?? [];
+            const sectionId = `domain-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+            return (
+              <section key={name} id={sectionId} className="scroll-mt-24 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e5e0] pb-3.5">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${badgeBg} ${badgeText}`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[#111113]">
+                          {name}
+                        </h2>
+                        <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#334155] tabular">
+                          {domainProjects.length}
+                        </span>
+                      </div>
+                      <p className="text-[13px] text-[#56565c]">{tagline}</p>
+                    </div>
+                  </div>
+                  <Link
+                    href={`/projects?domain=${encodeURIComponent(name)}`}
+                    className="inline-flex items-center gap-1 text-[13px] font-medium text-[#111113] transition-colors hover:text-[#1d4ed8]"
+                  >
+                    Filter {name} <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {domainProjects.map((p) => (
+                    <ProjectCard key={p.id} project={p} />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+
+          {extraDomainNames.map((name) => {
+            const domainProjects = projectsByDomain.get(name) ?? [];
+            return (
+              <section key={name} className="space-y-5">
+                <div className="flex items-center justify-between border-b border-[#e5e5e0] pb-3.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-[#111113]">
+                      {name}
+                    </h2>
+                    <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#334155] tabular">
+                      {domainProjects.length}
+                    </span>
+                  </div>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {domainProjects.map((p) => (
+                    <ProjectCard key={p.id} project={p} />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+
+          {emptyDomains.length > 0 && (
+            <section className="space-y-4 rounded-2xl border border-dashed border-[#d4d4ce] bg-[#fafaf8] p-6">
+              <div className="space-y-0.5">
+                <h2 className="text-[15px] font-semibold text-[#111113]">
+                  Open categories waiting for their first build
+                </h2>
+                <p className="text-[13px] text-[#56565c]">
+                  Pick a domain below to start the first team in that category.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {emptyDomains.map(({ name, Icon, badgeBg, badgeText }) => (
+                  <Link
+                    key={name}
+                    href="/projects/new"
+                    className="inline-flex items-center gap-2 rounded-full border border-[#e5e5e0] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#111113] transition-colors hover:border-[#1d4ed8]/50 hover:text-[#1d4ed8]"
+                  >
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${badgeBg} ${badgeText}`}
+                    >
+                      <Icon className="h-3 w-3" />
+                    </span>
+                    {name}
+                  </Link>
+                ))}
+              </div>
+            </section>
           )}
         </div>
       )}

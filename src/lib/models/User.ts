@@ -1,7 +1,6 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
 export type UserPlan = "FREE" | "PRO";
-export type UserRole = "USER" | "ADMIN";
 
 export interface IUserAIUsage {
   ideaValidations: number;
@@ -35,7 +34,6 @@ export interface IUser extends Document {
   endorsements: { skill: string; endorsers: string[] }[];
   testimonials?: IUserTestimonial[];
   plan: UserPlan;
-  role: UserRole;
   planExpiresAt?: Date;
   aiUsage: IUserAIUsage;
   lastLoginAt: Date;
@@ -71,7 +69,6 @@ const UserSchema = new Schema<IUser>(
       },
     ],
     plan: { type: String, enum: ["FREE", "PRO"], default: "FREE" },
-    role: { type: String, enum: ["USER", "ADMIN"], default: "USER" },
     planExpiresAt: { type: Date },
     aiUsage: {
       ideaValidations: { type: Number, default: 0 },
