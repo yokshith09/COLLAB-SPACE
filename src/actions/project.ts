@@ -4,7 +4,11 @@ import mongoose from "mongoose";
 import { auth } from "@/auth";
 import { connectDB } from "@/lib/mongoose";
 import { User, Project, Application, TeamMember, Notification } from "@/lib/models";
-import type { ProjectResourceKind } from "@/lib/models/Project";
+import type {
+  IProjectHackathon,
+  ProjectResourceKind,
+  ProjectType,
+} from "@/lib/models/Project";
 import { PLANS, type PlanType } from "@/lib/plans";
 import { revalidatePath } from "next/cache";
 
@@ -40,6 +44,8 @@ export async function createProject(data: {
   requiredSkills: string[];
   deadline: Date | null;
   isPrivate: boolean;
+  projectType?: ProjectType;
+  hackathon?: IProjectHackathon;
 }) {
   const session = await auth();
   const userId = session?.user?.id;
@@ -71,6 +77,19 @@ export async function createProject(data: {
 
   const inviteCode = data.isPrivate ? crypto.randomUUID() : undefined;
 
+  const projectType: ProjectType =
+    data.projectType === "HACKATHON" ? "HACKATHON" : "PROJECT";
+
+  let hackathon: IProjectHackathon | undefined;
+  if (projectType === "HACKATHON" && data.hackathon) {
+    const eventName = data.hackathon.eventName?.trim().slice(0, 120) || undefined;
+    const track = data.hackathon.track?.trim().slice(0, 100) || undefined;
+    const prizeOrGoal = data.hackathon.prizeOrGoal?.trim().slice(0, 120) || undefined;
+    if (eventName || track || prizeOrGoal) {
+      hackathon = { eventName, track, prizeOrGoal };
+    }
+  }
+
   const project = await Project.create({
     title: data.title,
     description: data.description,
@@ -81,6 +100,8 @@ export async function createProject(data: {
     deadline: data.deadline || undefined,
     isPrivate: data.isPrivate,
     inviteCode,
+    projectType,
+    hackathon,
     ownerId: user._id,
   });
 

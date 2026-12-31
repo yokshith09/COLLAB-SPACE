@@ -150,6 +150,12 @@ interface LeanProject {
     createdAt: Date;
   }>;
   domain: string;
+  projectType?: string;
+  hackathon?: {
+    eventName?: string;
+    track?: string;
+    prizeOrGoal?: string;
+  };
   createdAt: Date;
   ownerId: LeanUserRef;
   communityId?: LeanCommunityRef | null;
@@ -480,6 +486,14 @@ export default async function ProjectDetailPage({
       }),
     community: communityRef,
     domain: p.domain,
+    projectType: p.projectType ?? "PROJECT",
+    hackathon: p.hackathon
+      ? {
+          eventName: p.hackathon.eventName,
+          track: p.hackathon.track,
+          prizeOrGoal: p.hackathon.prizeOrGoal,
+        }
+      : null,
     createdAt: p.createdAt,
     owner: {
       id: p.ownerId._id.toString(),

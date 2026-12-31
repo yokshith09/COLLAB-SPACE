@@ -1,7 +1,14 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
 export type ProjectStatus = "OPEN" | "FULL" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+export type ProjectType = "PROJECT" | "HACKATHON";
 export type ProjectResourceKind = "REPO" | "FIGMA" | "DOCS" | "DEMO" | "OTHER";
+
+export interface IProjectHackathon {
+  eventName?: string;
+  track?: string;
+  prizeOrGoal?: string;
+}
 
 export interface IProjectOpenRole {
   _id?: mongoose.Types.ObjectId;
@@ -56,6 +63,8 @@ export interface IProject extends Document {
   ownerId: mongoose.Types.ObjectId;
   communityId?: mongoose.Types.ObjectId;
   domain: string;
+  projectType?: ProjectType;
+  hackathon?: IProjectHackathon;
   githubWebhookSecret?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -136,6 +145,19 @@ const ProjectSchema = new Schema<IProject>(
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     communityId: { type: Schema.Types.ObjectId, ref: "Community" },
     domain: { type: String, required: true },
+    projectType: {
+      type: String,
+      enum: ["PROJECT", "HACKATHON"],
+      default: "PROJECT",
+    },
+    hackathon: {
+      type: {
+        eventName: { type: String, trim: true },
+        track: { type: String, trim: true },
+        prizeOrGoal: { type: String, trim: true },
+      },
+      default: undefined,
+    },
     githubWebhookSecret: { type: String },
   },
   { timestamps: true }
@@ -145,6 +167,7 @@ ProjectSchema.index({ ownerId: 1 });
 ProjectSchema.index({ status: 1 });
 ProjectSchema.index({ domain: 1 });
 ProjectSchema.index({ communityId: 1 });
+ProjectSchema.index({ projectType: 1 });
 
 export const Project: Model<IProject> =
   mongoose.models.Project || mongoose.model<IProject>("Project", ProjectSchema);

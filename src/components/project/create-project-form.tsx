@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import { Layers, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import { createProject } from "@/actions/project";
+import type { ProjectType } from "@/lib/models/Project";
 
 interface Props {
   skills: string[];
@@ -21,6 +24,10 @@ export function CreateProjectForm({ skills, domains }: Props) {
   const router = useRouter();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [projectType, setProjectType] = useState<ProjectType>("PROJECT");
+  const [eventName, setEventName] = useState("");
+  const [track, setTrack] = useState("");
+  const [prizeOrGoal, setPrizeOrGoal] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [problemStatement, setProblemStatement] = useState("");
@@ -43,6 +50,15 @@ export function CreateProjectForm({ skills, domains }: Props) {
       requiredSkills: selectedSkills,
       deadline: deadline ? new Date(deadline) : null,
       isPrivate,
+      projectType,
+      hackathon:
+        projectType === "HACKATHON"
+          ? {
+              eventName: eventName.trim() || undefined,
+              track: track.trim() || undefined,
+              prizeOrGoal: prizeOrGoal.trim() || undefined,
+            }
+          : undefined,
     });
 
     setLoading(false);
@@ -64,6 +80,145 @@ export function CreateProjectForm({ skills, domains }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <div className="space-y-2.5">
+        <Label>Project Type</Label>
+        <div
+          role="radiogroup"
+          aria-label="Project type"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={projectType === "PROJECT"}
+            onClick={() => setProjectType("PROJECT")}
+            className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-all ${
+              projectType === "PROJECT"
+                ? "border-[#111113] bg-[#FFFFFF] text-[#111113] shadow-[0_1px_2px_rgba(17,17,19,0.06)] ring-1 ring-[#111113]"
+                : "border-[#E5E5E0] bg-[#FAFAF8] text-[#56565c] hover:border-[#111113]/35 hover:text-[#111113]"
+            }`}
+          >
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                projectType === "PROJECT"
+                  ? "border-[#E5E5E0] bg-[#F4F4F0] text-[#111113]"
+                  : "border-[#E5E5E0] bg-[#FFFFFF] text-[#64748b]"
+              }`}
+            >
+              <Layers className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold leading-tight">
+                Regular Project
+              </span>
+              <span className="block text-xs text-[#64748b]">
+                Open-ended build or campus collab
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={projectType === "HACKATHON"}
+            onClick={() => setProjectType("HACKATHON")}
+            className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-all ${
+              projectType === "HACKATHON"
+                ? "border-amber-500/80 bg-amber-50/70 text-[#111113] shadow-[0_1px_2px_rgba(217,119,6,0.12)] ring-1 ring-amber-500/70"
+                : "border-[#E5E5E0] bg-[#FAFAF8] text-[#56565c] hover:border-amber-400/70 hover:text-[#111113]"
+            }`}
+          >
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                projectType === "HACKATHON"
+                  ? "border-amber-200 bg-amber-100 text-amber-700"
+                  : "border-[#E5E5E0] bg-[#FFFFFF] text-amber-600"
+              }`}
+            >
+              <Trophy className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold leading-tight">
+                Hackathon Team
+              </span>
+              <span className="block text-xs text-[#64748b]">
+                Event sprint with track &amp; goal
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {projectType === "HACKATHON" && (
+            <motion.div
+              key="hackathon-details"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="mt-1 space-y-4 rounded-xl border border-amber-200/90 bg-[#FAFAF8] p-4">
+                <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.06em] text-amber-800">
+                  <Trophy className="h-3.5 w-3.5 text-amber-600" />
+                  <span>Hackathon details</span>
+                  <span className="font-normal normal-case tracking-normal text-[#64748b]">
+                    (optional)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="hackathon-eventName" className="text-xs font-medium text-[#111113]">
+                      Hackathon name
+                    </Label>
+                    <Input
+                      id="hackathon-eventName"
+                      name="hackathonEventName"
+                      maxLength={120}
+                      value={eventName}
+                      onChange={(e) => setEventName(e.target.value)}
+                      placeholder="SIH 2026 / Code Kshetra"
+                      className="border-[#E5E5E0] bg-[#FFFFFF] text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="hackathon-track" className="text-xs font-medium text-[#111113]">
+                      Track / Theme
+                    </Label>
+                    <Input
+                      id="hackathon-track"
+                      name="hackathonTrack"
+                      maxLength={100}
+                      value={track}
+                      onChange={(e) => setTrack(e.target.value)}
+                      placeholder="AI Agents / FinTech"
+                      className="border-[#E5E5E0] bg-[#FFFFFF] text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="hackathon-prizeOrGoal" className="text-xs font-medium text-[#111113]">
+                      Prize or goal
+                    </Label>
+                    <Input
+                      id="hackathon-prizeOrGoal"
+                      name="hackathonPrizeOrGoal"
+                      maxLength={120}
+                      value={prizeOrGoal}
+                      onChange={(e) => setPrizeOrGoal(e.target.value)}
+                      placeholder="$5,000 prize / Finalist ship"
+                      className="border-[#E5E5E0] bg-[#FFFFFF] text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
       <div className="space-y-2">
         <Label htmlFor="title">Project Title</Label>
         <Input

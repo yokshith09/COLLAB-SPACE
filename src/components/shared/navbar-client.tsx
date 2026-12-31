@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, Bell, LogOut, Menu, X } from "lucide-react";
+import { ArrowUpRight, Bell, LogOut, Menu, Users, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface NavbarUser {
@@ -110,6 +110,13 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
                 <Bell className="h-4 w-4" />
               </Link>
               <Link
+                href="/projects?status=OPEN"
+                className="hidden h-9 items-center gap-1.5 rounded-full border border-[#e5e5e0] bg-white px-3.5 text-[13px] font-medium text-[#111113] transition-colors hover:border-[#1d4ed8]/45 hover:bg-[#eff6ff] hover:text-[#1d4ed8] sm:inline-flex"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Join a team
+              </Link>
+              <Link
                 href="/projects/new"
                 className="hidden h-9 items-center gap-1 rounded-full bg-[#111113] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#1d4ed8] sm:inline-flex"
               >
@@ -201,6 +208,14 @@ export function NavbarClient({ user, signOutAction }: NavbarClientProps) {
               <div className="mt-2 flex flex-col gap-2 border-t border-[#efefe9] pt-3 sm:flex-row">
                 {user ? (
                   <>
+                    <Link
+                      href="/projects?status=OPEN"
+                      onClick={() => setMobileOpen(false)}
+                      className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border border-[#e5e5e0] bg-white text-[13px] font-medium text-[#111113]"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Join a team
+                    </Link>
                     <Link
                       href="/projects/new"
                       onClick={() => setMobileOpen(false)}

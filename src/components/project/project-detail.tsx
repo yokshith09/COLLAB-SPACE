@@ -44,6 +44,7 @@ import {
   Sparkles,
   Target,
   Trash2,
+  Trophy,
   UserPlus,
   Users,
   Wrench,
@@ -234,6 +235,12 @@ interface ProjectDetailProps {
     updates?: ProjectUpdateItem[];
     community?: CommunityBadgeInfo | null;
     domain: string;
+    projectType?: string;
+    hackathon?: {
+      eventName?: string;
+      track?: string;
+      prizeOrGoal?: string;
+    } | null;
     createdAt: Date | string;
     owner: { id: string; name: string; avatar?: string; lastLoginAt?: Date | string };
     team: TeamMemberItem[];
@@ -788,6 +795,12 @@ export function ProjectDetail({
             <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 text-[12px] font-medium text-[#334155]">
               {project.domain}
             </span>
+            {project.projectType === "HACKATHON" && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[12px] font-semibold text-amber-800">
+                <Trophy className="h-3 w-3 text-amber-600" />
+                Hackathon
+              </span>
+            )}
             {project.community && (
               <Link
                 href={`/communities/${project.community.slug}`}
@@ -807,6 +820,36 @@ export function ProjectDetail({
           <h1 className="text-[clamp(1.9rem,3.6vw,2.75rem)] font-semibold leading-[1.08] tracking-[-0.035em] text-[#111113]">
             {project.title}
           </h1>
+
+          {project.projectType === "HACKATHON" &&
+            (project.hackathon?.eventName ||
+              project.hackathon?.track ||
+              project.hackathon?.prizeOrGoal) && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-amber-200/90 bg-amber-50/60 px-4 py-2.5 text-[13px]">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                  <Trophy className="h-3.5 w-3.5 text-amber-600" />
+                  Hackathon Details
+                </span>
+                {project.hackathon.eventName && (
+                  <span className="text-[#56565c]">
+                    <span className="font-medium text-[#111113]">Event:</span>{" "}
+                    {project.hackathon.eventName}
+                  </span>
+                )}
+                {project.hackathon.track && (
+                  <span className="text-[#56565c]">
+                    <span className="font-medium text-[#111113]">Track:</span>{" "}
+                    {project.hackathon.track}
+                  </span>
+                )}
+                {project.hackathon.prizeOrGoal && (
+                  <span className="text-[#56565c]">
+                    <span className="font-medium text-[#111113]">Prize / Goal:</span>{" "}
+                    {project.hackathon.prizeOrGoal}
+                  </span>
+                )}
+              </div>
+            )}
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-[#56565c]">
             <Link

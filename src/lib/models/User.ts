@@ -36,6 +36,10 @@ export interface IUser extends Document {
   plan: UserPlan;
   planExpiresAt?: Date;
   aiUsage: IUserAIUsage;
+  emailVerified?: Date;
+  requiresEmailVerification?: boolean;
+  emailVerificationTokenHash?: string;
+  emailVerificationExpiresAt?: Date;
   lastLoginAt: Date;
   createdAt: Date;
 }
@@ -76,6 +80,10 @@ const UserSchema = new Schema<IUser>(
       milestoneGenerations: { type: Number, default: 0 },
       lastResetAt: { type: Date, default: Date.now },
     },
+    emailVerified: { type: Date },
+    requiresEmailVerification: { type: Boolean, default: false },
+    emailVerificationTokenHash: { type: String },
+    emailVerificationExpiresAt: { type: Date },
     lastLoginAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

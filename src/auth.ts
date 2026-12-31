@@ -1,9 +1,13 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { authConfig } from "./auth.config";
 import { connectDB } from "@/lib/mongoose";
 import { User } from "@/lib/models";
 import bcrypt from "bcryptjs";
+
+class EmailNotVerifiedError extends CredentialsSignin {
+  code = "email_not_verified";
+}
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
@@ -17,17 +21,32 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (!credentials?.email || !credentials?.password) return null;
         try {
           await connectDB();
-          const user = await User.findOne({ email: credentials.email as string });
+          const email = String(credentials.email).trim().toLowerCase();
+          const password = String(credentials.password);
+          const user = await User.findOne({ email });
           if (!user || !user.password) return null;
-          const valid = await bcrypt.compare(credentials.password as string, user.password);
+          const valid = await bcrypt.compare(password, user.password);
           if (!valid) return null;
-          return { 
-            id: user._id.toString(), 
-            name: user.name, 
-            email: user.email, 
-            image: user.avatar 
+
+          const verificationEnforced =
+            Boolean(process.env.RESEND_API_KEY?.trim()) &&
+            user.requiresEmailVerification === true &&
+            !user.emailVerified;
+
+          if (verificationEnforced) {
+            throw new EmailNotVerifiedError();
+          }
+
+          return {
+            id: user._id.toString(),
+            name: user.name,
+            email: user.email,
+            image: user.avatar,
           };
-        } catch {
+        } catch (error) {
+          if (error instanceof EmailNotVerifiedError) {
+            throw error;
+          }
           return null;
         }
       },

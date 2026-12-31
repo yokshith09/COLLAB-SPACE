@@ -9,6 +9,7 @@ import { CommandFeatureList } from "@/components/home/command-feature-list";
 import { AnimateIn } from "@/components/home/animate-in";
 import { InteractiveMetricsStrip } from "@/components/home/interactive-metrics-strip";
 import { ScrollRevealQuote } from "@/components/home/scroll-reveal-quote";
+import { FinishBand } from "@/components/home/finish-band";
 import { PROJECT_DOMAINS } from "@/components/project/domain-meta";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 
@@ -168,80 +169,66 @@ export default async function HomePage() {
               ))}
             </div>
           )}
+        </div>
+      </section>
 
-          {/* Category Tiles */}
-          <div className="space-y-5 border-t border-[#deded7] pt-10">
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-              <div>
+      {/* 5. BUILD WITH PEOPLE WHO FINISH — Scroll-animated band */}
+      <FinishBand />
+
+      {/* 6. BROWSE BY DOMAIN — Directly after Build with people who finish */}
+      <section className="bg-[#f4f4f0] px-5 py-24 sm:px-7 md:py-28">
+        <div className="mx-auto max-w-[1380px] space-y-10">
+          <AnimateIn direction="up">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div className="space-y-2">
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#56565c]">
                   Categories
                 </p>
-                <h3 className="mt-1 text-[22px] font-semibold tracking-[-0.02em] text-[#111113]">
+                <h2 className="font-display text-[clamp(2rem,4vw,3.4rem)] font-normal leading-[1.04] tracking-[-0.025em] text-[#111113]">
                   Browse by domain.
-                </h3>
+                </h2>
               </div>
               <Link
                 href="/projects"
-                className="text-[13px] font-medium text-[#56565c] hover:text-[#1d4ed8]"
+                className="inline-flex shrink-0 items-center gap-1.5 text-[15px] font-medium text-[#111113] underline underline-offset-4 hover:text-[#1d4ed8]"
               >
-                View all categories →
+                View all categories
+                <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
+          </AnimateIn>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {PROJECT_DOMAINS.map(({ name, tagline, Icon, badgeBg, badgeText, hoverBorder }) => {
-                const count = domainCounts[name] ?? 0;
-                return (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {PROJECT_DOMAINS.map(({ name, tagline, Icon, badgeBg, badgeText, hoverBorder }, idx) => {
+              const count = domainCounts[name] ?? 0;
+              return (
+                <AnimateIn key={name} direction="up" delay={Math.min(idx * 0.04, 0.28)}>
                   <Link
-                    key={name}
                     href={`/projects?domain=${encodeURIComponent(name)}`}
-                    className={`group flex flex-col justify-between gap-3 rounded-2xl border-2 border-[#d4d4ce] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-18px_rgba(17,17,19,0.28)] ${hoverBorder}`}
+                    className={`group flex h-full flex-col justify-between gap-4 rounded-2xl border-2 border-[#d4d4ce] bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-18px_rgba(17,17,19,0.28)] ${hoverBorder}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${badgeBg} ${badgeText}`}
+                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${badgeBg} ${badgeText}`}
                       >
-                        <Icon className="h-4 w-4" />
+                        <Icon className="h-5 w-5" />
                       </span>
-                      <span className="rounded-full bg-[#f4f4f0] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#334155] tabular">
+                      <span className="rounded-full bg-[#f4f4f0] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#334155] tabular">
                         {count}
                       </span>
                     </div>
-                    <div className="space-y-0.5">
-                      <p className="text-[14px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
+                    <div className="space-y-1">
+                      <p className="text-[15px] font-semibold text-[#111113] group-hover:text-[#1d4ed8]">
                         {name}
                       </p>
-                      <p className="line-clamp-1 text-[11.5px] text-[#64748b]">
+                      <p className="line-clamp-1 text-[12px] text-[#64748b]">
                         {count > 0 ? tagline : "Start the first"}
                       </p>
                     </div>
                   </Link>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. BUILD WITH PEOPLE WHO FINISH — Directly after Open Projects */}
-      <section className="bg-[#111113] px-5 py-28 text-white sm:px-7 md:py-36">
-        <div className="mx-auto flex min-h-[52svh] max-w-[1380px] flex-col justify-between gap-16">
-          <h2 className="font-display text-[clamp(3.2rem,9.5vw,8.8rem)] font-normal leading-[0.9] tracking-[-0.03em] text-white">
-            Build with people
-            <br />
-            who finish.
-          </h2>
-
-          <div className="flex flex-col justify-between gap-8 sm:flex-row sm:items-end">
-            <p className="max-w-[40ch] text-[18px] leading-[1.5] text-[#c7c7cf] sm:text-[20px]">
-              Post an idea or join an open team in minutes. No clutter, no dead queues.
-            </p>
-            <Link
-              href="/projects/new"
-              className="inline-flex h-14 w-full items-center justify-center rounded-[4px] bg-[#1d4ed8] px-8 text-[16px] font-medium text-white transition-colors hover:bg-[#2563eb] sm:w-auto"
-            >
-              Start a project
-            </Link>
+                </AnimateIn>
+              );
+            })}
           </div>
         </div>
       </section>

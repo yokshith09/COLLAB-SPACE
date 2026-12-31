@@ -22,6 +22,12 @@ interface LeanDiscoverProject {
   teamSizeMax: number;
   requiredSkills?: string[];
   deadline?: Date;
+  projectType?: string;
+  hackathon?: {
+    eventName?: string;
+    track?: string;
+    prizeOrGoal?: string;
+  };
   createdAt: Date;
   ownerId?: {
     name?: string;
@@ -38,6 +44,7 @@ export default async function DiscoverPage({
     status?: string;
     search?: string;
     sort?: string;
+    type?: string;
   }>;
 }) {
   const sp = await searchParams;
@@ -47,6 +54,7 @@ export default async function DiscoverPage({
     sp.status && ALLOWED_STATUSES.has(sp.status.toUpperCase())
       ? sp.status.toUpperCase()
       : "";
+  const type = sp.type?.toUpperCase() === "HACKATHON" ? "HACKATHON" : "";
   const sort = sp.sort === "closing" || sp.sort === "seats" ? sp.sort : "newest";
 
   await connectDB();
@@ -56,6 +64,7 @@ export default async function DiscoverPage({
     isPrivate: { $ne: true },
   };
   if (domain) filter.domain = domain;
+  if (type === "HACKATHON") filter.projectType = "HACKATHON";
   if (search) {
     const safeSearch = escapeRegex(search);
     filter.$or = [
@@ -70,7 +79,7 @@ export default async function DiscoverPage({
 
   const [rawProjects, totalCount] = await Promise.all([
     Project.find(filter)
-      .select("title description domain status teamSizeMax requiredSkills deadline createdAt ownerId")
+      .select("title description domain status teamSizeMax requiredSkills deadline projectType hackathon createdAt ownerId")
       .populate("ownerId", "name avatar lastLoginAt")
       .sort(sortSpec)
       .limit(60)
@@ -120,6 +129,14 @@ export default async function DiscoverPage({
       openSeats,
       requiredSkills: p.requiredSkills ?? [],
       deadline: p.deadline ? p.deadline.toISOString() : null,
+      projectType: p.projectType ?? "PROJECT",
+      hackathon: p.hackathon
+        ? {
+            eventName: p.hackathon.eventName,
+            track: p.hackathon.track,
+            prizeOrGoal: p.hackathon.prizeOrGoal,
+          }
+        : null,
       createdAt: p.createdAt.toISOString(),
       lastMessageAt: lastMessageAt ? lastMessageAt.toISOString() : null,
       owner: {
@@ -148,7 +165,7 @@ export default async function DiscoverPage({
     });
   }
 
-  const hasFilters = Boolean(search || domain || status || sort !== "newest");
+  const hasFilters = Boolean(search || domain || status || type || sort !== "newest");
 
   // Group into per-domain sections when viewing unfiltered browse page
   const projectsByDomain = new Map<string, typeof projects>();

@@ -12,6 +12,7 @@ const publicRoutes = [
   "/pricing",
   "/sign-in",
   "/sign-up",
+  "/verify-email",
 ];
 
 const publicPrefixes = ["/projects/", "/communities/", "/api/", "/invite/", "/images/"];

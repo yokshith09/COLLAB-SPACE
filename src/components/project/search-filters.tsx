@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, Search, X } from "lucide-react";
+import { Loader2, Search, Trophy, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -31,6 +31,8 @@ export function SearchFilters({ domains }: { domains: string[] }) {
   const currentSearchParam = params.get("search") || "";
   const activeDomain = params.get("domain") || "";
   const activeStatus = params.get("status") || "";
+  const activeType = (params.get("type") || "").toUpperCase();
+  const isHackathonActive = activeType === "HACKATHON";
   const activeSort = params.get("sort") || "newest";
 
   const [search, setSearch] = useState(currentSearchParam);
@@ -109,7 +111,7 @@ export function SearchFilters({ domains }: { domains: string[] }) {
   }
 
   const hasFilters = Boolean(
-    currentSearchParam || activeDomain || activeStatus || activeSort !== "newest"
+    currentSearchParam || activeDomain || activeStatus || activeType || activeSort !== "newest"
   );
 
   return (
@@ -189,6 +191,24 @@ export function SearchFilters({ domains }: { domains: string[] }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={isHackathonActive}
+            onClick={() => updateQuery({ type: isHackathonActive ? null : "HACKATHON" })}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition-colors ${
+              isHackathonActive
+                ? "border-amber-400 bg-amber-50 text-amber-800 shadow-sm"
+                : "border-[#e5e5e0] bg-white text-[#56565c] hover:border-amber-300 hover:bg-amber-50/40 hover:text-amber-800"
+            }`}
+          >
+            <Trophy
+              className={`h-3.5 w-3.5 ${
+                isHackathonActive ? "text-amber-600" : "text-amber-500"
+              }`}
+            />
+            Hackathon
+          </button>
+
           {/* Segmented status track */}
           <div className="inline-flex items-center rounded-full bg-[#f4f4f0] p-1">
             {STATUS_OPTIONS.map((opt) => {

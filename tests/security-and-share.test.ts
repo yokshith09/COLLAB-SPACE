@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { safeTimingEqual, isCronAuthorized, isValidObjectId } from "../src/lib/auth-guards";
+import { checkRateLimit } from "../src/lib/rate-limit";
 import { escapeRegex } from "../src/lib/utils";
 import { stripMarkdown, truncateText, buildProjectSharePayload } from "../src/lib/share";
 
@@ -118,5 +119,16 @@ describe("share helpers", () => {
       medium: true,
       substack: true,
     });
+  });
+});
+
+describe("rate-limit", () => {
+  it("allows requests within quota and blocks once exceeded", () => {
+    const key = `test-limit-${Date.now()}`;
+    assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
+    assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
+    const blocked = checkRateLimit(key, 2, 60_000);
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.retryAfterSeconds >= 1);
   });
 });

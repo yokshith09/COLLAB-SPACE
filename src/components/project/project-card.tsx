@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, Calendar, Users } from "lucide-react";
+import { ArrowUpRight, Calendar, Trophy, Users } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { daysLeft, getHealthStatus } from "@/lib/utils";
 
@@ -16,6 +16,12 @@ interface ProjectCardProps {
     requiredSkills: string[];
     deadline?: string | null;
     lastMessageAt?: string | null;
+    projectType?: string;
+    hackathon?: {
+      eventName?: string;
+      track?: string;
+      prizeOrGoal?: string;
+    } | null;
     owner: {
       name: string;
       avatar?: string;
@@ -78,6 +84,12 @@ export function ProjectCard({ project }: ProjectCardProps) {
           >
             {statusMeta.label}
           </span>
+          {project.projectType === "HACKATHON" && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+              <Trophy className="h-3 w-3 text-amber-600" />
+              Hackathon
+            </span>
+          )}
         </div>
 
         <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#56565c]">
@@ -97,6 +109,16 @@ export function ProjectCard({ project }: ProjectCardProps) {
           </Avatar>
           <span className="truncate">by {project.owner.name}</span>
         </div>
+
+        {project.projectType === "HACKATHON" && project.hackathon?.eventName && (
+          <p className="inline-flex max-w-full items-center gap-1.5 truncate font-mono text-[11px] font-medium text-amber-800">
+            <Trophy className="h-3 w-3 shrink-0 text-amber-600" />
+            <span className="truncate">
+              {project.hackathon.eventName}
+              {project.hackathon.track ? ` · ${project.hackathon.track}` : ""}
+            </span>
+          </p>
+        )}
 
         <h3 className="line-clamp-1 text-[18px] font-semibold leading-snug tracking-[-0.02em] text-[#111113] transition-colors group-hover:text-[#1d4ed8]">
           {project.title}
